@@ -11,6 +11,7 @@ import {
   equipCosmetic,
   type BuyCheck,
 } from '../core/economy';
+import { checkHire, collectIdle, hireMole, hirePrice, idleFill, idlePending, idleRate, workingMoles } from '../core/idle';
 import { listOffers, type Offer } from '../core/offers';
 import type { SaveData } from '../core/save';
 import {
@@ -22,6 +23,7 @@ import {
   VEHICLE_SIZE,
 } from '../render/art';
 import { drawGarage } from '../render/card';
+import { drawHome, HOME_H, HOME_W } from '../render/home';
 import { pixelCanvas, type Ctx } from '../render/pixel';
 import { TEXT } from '../text/ko';
 import { coinPrice, h } from './dom';
@@ -39,7 +41,7 @@ export interface HubApi {
   resetAll(): void;
 }
 
-const TAB_LABELS: Record<Tab, string> = { offers: '의뢰', shop: '상점', style: '꾸미기', my: '마이' };
+const TAB_LABELS: Record<Tab, string> = { offers: '메인', shop: '상점', style: '꾸미기', my: '마이' };
 
 export function offerName(o: Offer): string {
   if (o.kind === 'story') return TEXT.missions[o.storyIndex ?? 0].name;
@@ -81,6 +83,11 @@ export class Hub {
   private body = document.getElementById('hub-body') as HTMLElement;
   private coins = document.getElementById('hub-coins') as HTMLElement;
   private company = document.getElementById('hub-company') as HTMLElement;
+  /** 메인 장면. 다시 그려도 같은 캔버스를 쓴다 */
+  private homeCanvas = Object.assign(document.createElement('canvas'), { width: HOME_W, height: HOME_H, className: 'home-scene' });
+  private homeLoop = 0;
+  private idleTick = 0;
+  private idleView: { amount: HTMLElement; fill: HTMLElement; btn: HTMLButtonElement } | null = null;
 
   constructor(private api: HubApi) {
     document.querySelectorAll<HTMLButtonElement>('#tabbar button').forEach((b) => {
@@ -108,7 +115,8 @@ export class Hub {
       pill?.classList.add('bump');
     }
     this.coins.textContent = String(s.coins);
-    this.company.textContent = s.companyName || TEXT.defaultCompany;
+    // 메인에선 큰 제목이 있으니 위쪽엔 사장님이 정한 회사 이름만
+    this.company.textContent = this.tab === 'offers' ? s.companyName : s.companyName || TEXT.defaultCompany;
     const scroll = this.body.scrollTop;
     const content =
       this.tab === 'offers'
@@ -119,6 +127,7 @@ export class Hub {
             ? this.renderStyle()
             : this.renderMy();
     this.body.replaceChildren(content);
+    this.syncHomeLoop();
     this.body.scrollTop = scroll;
   }
 
@@ -127,26 +136,108 @@ export class Hub {
     this.render();
   }
 
-  // ---------- 의뢰 ----------
+  // ---------- 메인 ----------
+  /** 메인 탭이 보이는 동안만 장면을 움직이고 수입을 센다 */
+  private syncHomeLoop(): void {
+    const on = this.tab === 'offers' && this.homeCanvas.isConnected;
+    if (on && !this.homeLoop) {
+      const ctx = this.homeCanvas.getContext('2d') as CanvasRenderingContext2D;
+      ctx.imageSmoothingEnabled = false;
+      const t0 = performance.now();
+      const frame = (now: number) => {
+        if (!this.homeCanvas.isConnected || this.tab !== 'offers' || document.getElementById('screen-hub')?.hidden) {
+          this.homeLoop = 0;
+          return;
+        }
+        const s = this.api.save;
+        const eq = s.cosmetics.equipped;
+        drawHome(
+          ctx,
+          {
+            vehicle: s.vehicle,
+            paint: eq.paint,
+            deco: eq.deco,
+            costume: eq.costume,
+            shovel: eq.shovel,
+            moles: workingMoles(s),
+            hasCoins: idlePending(s, Date.now()) > 0,
+          },
+          (now - t0) / 1000,
+        );
+        this.homeLoop = requestAnimationFrame(frame);
+      };
+      this.homeLoop = requestAnimationFrame(frame);
+    }
+    clearInterval(this.idleTick);
+    if (on) this.idleTick = window.setInterval(() => this.updateIdle(), 1000);
+    this.updateIdle();
+  }
+
+  private updateIdle(): void {
+    const v = this.idleView;
+    if (!v || !v.btn.isConnected) return;
+    const s = this.api.save;
+    const now = Date.now();
+    const got = idlePending(s, now);
+    v.amount.textContent = String(got);
+    v.fill.style.width = `${Math.round(idleFill(s, now) * 100)}%`;
+    v.btn.disabled = got < GAME.idle.minCollect;
+    v.btn.classList.toggle('full', idleFill(s, now) >= 1);
+  }
+
+  private renderIdle(): HTMLElement {
+    const s = this.api.save;
+    const n = workingMoles(s);
+    if (n === 0) {
+      this.idleView = null;
+      return h('div', { class: 'idle-box' }, h('div', { class: 'idle-text' }, TEXT.home.noMole));
+    }
+    const amount = h('b', {}, '0');
+    const fill = h('i', {});
+    const btn = h(
+      'button',
+      {
+        class: 'btn primary collect-btn',
+        onclick: () => {
+          const got = collectIdle(s, Date.now());
+          if (got > 0) {
+            toast(TEXT.home.collected(got));
+            this.changed();
+          }
+        },
+      },
+      TEXT.home.collect,
+    ) as HTMLButtonElement;
+    this.idleView = { amount, fill, btn };
+    return h(
+      'div',
+      { class: 'idle-box' },
+      h(
+        'div',
+        { class: 'grow' },
+        h('div', { class: 'idle-text' }, TEXT.home.working(n), ' ', h('span', { class: 'idle-rate' }, TEXT.home.rate(idleRate(s)))),
+        h('div', { class: 'idle-bar' }, fill),
+        h('div', { class: 'idle-amount' }, h('i', { class: 'coin' }), amount, h('span', {}, TEXT.home.cap(GAME.idle.capHours))),
+      ),
+      btn,
+    );
+  }
+
   private renderOffers(): HTMLElement {
     const s = this.api.save;
     const offers = listOffers(s);
-    const eq = s.cosmetics.equipped;
     return h(
       'div',
       {},
       h(
         'div',
-        { class: 'card' },
-        vehicleThumb(s.vehicle, eq.paint, eq.deco),
-        h(
-          'div',
-          { class: 'grow' },
-          h('div', { class: 'name' }, vehicleName(s.vehicle)),
-          h('div', { class: 'desc' }, TEXT.vehicles[s.vehicle].desc),
-        ),
+        { class: 'home-hero' },
+        h('h1', { class: 'logo' }, h('span', {}, TEXT.home.logoTop), TEXT.home.logo),
+        h('div', { class: 'home-company' }, s.companyName ? `${s.companyName} · ${vehicleName(s.vehicle)}` : vehicleName(s.vehicle)),
+        h('div', { class: 'home-frame' }, this.homeCanvas),
       ),
-      h('div', { class: 'section-title' }, TAB_LABELS.offers),
+      this.renderIdle(),
+      h('div', { class: 'section-title' }, TEXT.home.offers),
       ...offers.map((o) => {
         const p = o.params;
         const disabled = o.locked || o.comingSoon;
@@ -214,6 +305,8 @@ export class Hub {
           }),
         ),
       ),
+      h('div', { class: 'section-title' }, TEXT.shop.moles),
+      this.hireCard(),
       h('div', { class: 'section-title' }, TEXT.shop.equipment),
       ...GAME.equipment.map((e) =>
         h(
@@ -233,6 +326,37 @@ export class Hub {
             }
           }),
         ),
+      ),
+    );
+  }
+
+  private hireCard(): HTMLElement {
+    const s = this.api.save;
+    const check = checkHire(s);
+    const label = check.ok || check.reason === 'coins' ? coinPrice(hirePrice(s)) : check.reason === 'max' ? TEXT.shop.hireMax : TEXT.shop.hireNoMole;
+    return h(
+      'div',
+      { class: 'card' },
+      pixelCanvas(14, 12, 3, (c) => drawHappyMole(c, 1, 1, 'costume.none')),
+      h(
+        'div',
+        { class: 'grow' },
+        h('div', { class: 'name' }, TEXT.shop.hire, ' ', h('span', { class: 'tag' }, TEXT.my.moles(workingMoles(s)))),
+        h('div', { class: 'desc' }, TEXT.shop.hireDesc(GAME.idle.perMolePerHour)),
+      ),
+      h(
+        'button',
+        {
+          class: 'mini-btn',
+          disabled: !check.ok,
+          onclick: () => {
+            if (hireMole(s, Date.now())) {
+              toast(TEXT.shop.hired(s.moles));
+              this.changed();
+            }
+          },
+        },
+        label,
       ),
     );
   }

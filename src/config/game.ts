@@ -137,6 +137,23 @@ export const GAME = {
     failPerLeak: 20,
   },
 
+  /** [제안] 방치 수입: 두더지들이 동네 일을 하고 코인을 벌어 온다 */
+  idle: {
+    /** 두더지 한 마리가 한 시간에 버는 코인 */
+    perMolePerHour: 40,
+    /** 이 시간만큼 쌓이면 더 안 쌓인다 (받으러 와야 함) */
+    capHours: 3,
+    /** 받기 버튼이 켜지는 최소 코인 */
+    minCollect: 1,
+  },
+
+  /** [제안] 두더지 고용. 값 = hireBase × hireGrowth^(지금 마리 수 - 1) */
+  hire: {
+    hireBase: 120,
+    hireGrowth: 1.6,
+    maxMoles: 8,
+  },
+
   /** 이동수단. 순서대로만 살 수 있다 */
   vehicles: [
     { id: 'cart', price: 0, slots: 1 },

@@ -168,7 +168,24 @@ export const TEXT = {
     full: '칸이 꽉 찼어요. 하나를 빼고 실어요.',
   },
 
+  home: {
+    logoTop: '땅속 물길 전문',
+    logo: '두더지 누수공사',
+    offers: '오늘의 의뢰',
+    noMole: '첫 의뢰에서 두더지를 만나면, 쉬는 동안 동네 일을 해서 코인을 벌어 와요.',
+    working: (n: number) => `두더지 ${n}마리가 동네 일하는 중`,
+    rate: (r: number) => `시간당 ${r}`,
+    cap: (h: number) => ` · 최대 ${h}시간치`,
+    collect: '받기',
+    collected: (n: number) => `두더지들이 ${n}코인을 벌어 왔어요!`,
+  },
   shop: {
+    moles: '두더지',
+    hire: '두더지 고용',
+    hireDesc: (r: number) => `한 마리 늘 때마다 시간당 ${r}코인 더. 현장에도 따라와요.`,
+    hireMax: '가득',
+    hireNoMole: '첫 두더지 먼저',
+    hired: (n: number) => `새 두더지가 왔어요! 이제 ${n}마리`,
     vehicles: '이동수단',
     equipment: '장비',
     order: '앞 단계 먼저',
@@ -179,7 +196,7 @@ export const TEXT = {
   vehicles: {
     cart: { name: '손수레', desc: '장비 1칸 · 동네 마당' },
     bike: { name: '중고 자전거', desc: '장비 2칸 · 넓은 마당 의뢰' },
-    truck: { name: '낡은 소형 트럭', desc: '장비 3칸 · 빌라 의뢰 (곧 열려요)' },
+    truck: { name: '낡은 소형 트럭', desc: '장비 3칸 · 빌라 의뢰' },
   } as Record<string, { name: string; desc: string }>,
 
   equipment: {

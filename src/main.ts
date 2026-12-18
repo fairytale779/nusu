@@ -5,6 +5,7 @@ import { listOffers, type Offer } from './core/offers';
 import { randomSeed } from './core/rng';
 import { buildRunConfig, type Overrides } from './core/runConfig';
 import { loadSave, newSave, writeSave, type SaveData } from './core/save';
+import { startIdleClock } from './core/idle';
 import {
   createSession,
   dig,
@@ -30,6 +31,7 @@ const W = GAME.field.width;
 const H = GAME.field.height;
 
 let save: SaveData = loadSave();
+if (save.moleJoined) startIdleClock(save, Date.now());
 const persist = () => writeSave(save);
 
 const hud = new Hud(W, H);
@@ -277,6 +279,7 @@ function afterDig(out: Extract<DigOutcome, { kind: 'dug' }>): void {
     hud.showBubble(TEXT.mole.bubble, out.x, out.y - 10);
     save.moleJoined = true;
     save.moles = Math.max(1, save.moles);
+    startIdleClock(save, Date.now());
     persist();
     later(dur, () => {
       hud.hideBubble();
@@ -413,11 +416,7 @@ function frame(): void {
   requestAnimationFrame(frame);
 }
 
-// 처음 켰을 때: 튜토리얼 중이면 바로 다음 의뢰로, 아니면 의뢰 목록
-if (save.storyIndex === 0 && save.stats.missions === 0) {
-  startGame(listOffers(save)[0]);
-} else {
-  showHub('offers');
-}
+// 처음 켰을 때는 항상 메인 화면
+showHub('offers');
 hud.fitField();
 requestAnimationFrame(frame);

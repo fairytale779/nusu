@@ -30,6 +30,8 @@ export interface SaveData {
   stats: Stats;
   seenRules: boolean;
   truckCelebrated: boolean;
+  /** 방치 수입을 마지막으로 받은 때 (ms). 0이면 아직 시작 안 함 */
+  idleSince: number;
 }
 
 export const SAVE_KEY = 'mole-leak-save-v1';
@@ -53,6 +55,7 @@ export function newSave(): SaveData {
     stats: { missions: 0, fails: 0, leaksFound: 0, earned: 0, bestDigsLeft: 0 },
     seenRules: false,
     truckCelebrated: false,
+    idleSince: 0,
   };
 }
 
