@@ -162,6 +162,7 @@ function startGame(o: Offer): void {
   const seed = overrides.seed ?? randomSeed();
   const cfg = buildRunConfig(missionIndex, overrides, {
     moleJoined: save.moleJoined,
+    moles: save.moles,
     loadout: save.loadout,
     params: o.params,
     site: o.site,
@@ -264,6 +265,7 @@ function afterDig(out: Extract<DigOutcome, { kind: 'dug' }>): void {
   let msg =
     out.newlyFound.length > 0 ? TEXT.found(foundCount(s), total) : stageMessage(out.stage, out.trend);
   if (out.byMole && out.newlyFound.length === 0) msg = `${TEXT.mole.dug} ${TEXT.stage[out.stage]}`;
+  if (out.byMole && s.uses.mole > 0 && s.status === 'playing') msg += ` ${TEXT.mole.digsLeft(s.uses.mole)}`;
   if (out.cost > 1) msg = `${TEXT.villa.paved} ${msg}`;
   if (out.sniff) {
     msg += ` ${TEXT.mole.sniff}`;
@@ -290,6 +292,11 @@ function afterDig(out: Extract<DigOutcome, { kind: 'dug' }>): void {
   } else if (out.extraMole) {
     save.moles = Math.max(1, save.moles) + 1;
     persist();
+    // 새 두더지도 이번 현장에서 바로 한 번 거든다
+    if (session && session.cfg.moleWithYou && session.uses.mole < GAME.mole.maxDigsPerSite) {
+      session.uses.mole++;
+      if (session.status === 'playing') refreshTools();
+    }
     moleShow = { x: out.x, y: out.y, start: now(), duration: 2 };
     hud.showBubble(TEXT.mole.extraBubble, out.x, out.y - 10);
     hud.setMessage(TEXT.mole.extra(save.moles), 'good');

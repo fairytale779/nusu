@@ -191,7 +191,7 @@ describe('장비와 두더지 능력', () => {
     expect(scanThermal(s, 10, 10)).toBeNull();
   });
 
-  it('두더지: 현장당 1회, 삽질 소모 없이 파 주고 누수도 찾는다', () => {
+  it('두더지 1마리: 현장당 1회, 삽질 소모 없이 파 주고 누수도 찾는다', () => {
     const s = createSession(3, 9, cfg());
     const l = s.field.leaks[0];
     const left = s.digsLeft;
@@ -200,6 +200,22 @@ describe('장비와 두더지 능력', () => {
     expect(foundCount(s)).toBe(1);
     expect(s.digsLeft).toBe(left);
     expect(dig(s, 5, 5, true).kind).toBe('ignored');
+  });
+
+  it('두더지가 여러 마리면 마리 수만큼, 최대치까지 파 준다', () => {
+    const run = (moles: number) =>
+      createSession(3, 9, buildRunConfig(3, {}, { moleJoined: true, moles })).uses.mole;
+    expect(run(1)).toBe(1);
+    expect(run(3)).toBe(3);
+    expect(run(20)).toBe(GAME.mole.maxDigsPerSite);
+    const s = createSession(3, 9, buildRunConfig(3, {}, { moleJoined: true, moles: 3 }));
+    const left = s.digsLeft;
+    let dug = 0;
+    for (const [x, y] of [[20, 30], [80, 30], [140, 30], [80, 100]]) {
+      if (dig(s, x, y, true).kind === 'dug') dug++;
+    }
+    expect(dug).toBe(3);
+    expect(s.digsLeft).toBe(left);
   });
 
   it('두더지가 없으면 능력도 없다', () => {

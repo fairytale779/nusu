@@ -13,6 +13,8 @@ export interface Overrides {
 export interface RunContext {
   /** 첫 두더지가 이미 합류했는지 */
   moleJoined?: boolean;
+  /** 두더지 마리 수 (대장 포함) */
+  moles?: number;
   /** 실은 장비 */
   loadout?: EquipmentId[];
   /** 의뢰 목록에서 고른 의뢰의 난이도. 없으면 튜토리얼 표를 쓴다 */
@@ -43,7 +45,7 @@ export function buildRunConfig(
     moleEnabled: missionIndex === GAME.mole.missionIndex && !joined,
     moleForceOnDig: GAME.mole.forceOnDig,
     moleWithYou: joined,
-    moleDigs: GAME.mole.digsPerSite,
+    moleDigs: moleDigsFor(Math.max(1, ctx.moles ?? 1)),
     moleSniffRadius: GAME.mole.sniffRadius,
     extraMoleChance: GAME.mole.extraChance,
     listenerUses: loadout.includes('listener') ? t.listener.usesPerSite : 0,
@@ -54,4 +56,9 @@ export function buildRunConfig(
     thermalRange: t.thermal.range,
     villa: ctx.site === 'villa' ? { ...GAME.villa } : undefined,
   };
+}
+
+/** 두더지 n마리가 현장에서 대신 파 줄 수 있는 횟수 */
+export function moleDigsFor(moles: number): number {
+  return Math.min(moles * GAME.mole.digsPerSite, GAME.mole.maxDigsPerSite);
 }
