@@ -181,6 +181,8 @@ function startGame(o: Offer): void {
     house: o.house,
   });
   session = createSession(missionIndex, seed, cfg);
+  nextChat = 0;
+  bubbleUntil = 0;
   crew = cfg.moleWithYou
     ? spawnCrew(session, Array.from({ length: Math.max(1, homeMoles(save)) }, (_, i) => moleCostume(i)), Math.random)
     : [];
@@ -273,8 +275,9 @@ function onTap(clientX: number, clientY: number): void {
   }
   if (out.kind === 'cat') {
     hud.setMessage(TEXT.yard.cat, 'normal');
-    hud.showBubble(TEXT.yard.catBubble, out.to.x, out.to.y - 8);
-    later(1, () => hud.hideBubble());
+    say([TEXT.yard.catBubble], out.to.x, out.to.y - 8, 1, true);
+    const m = crew[0];
+    if (m && Math.random() < 0.5) later(1.1, () => say(TEXT.moleTalk.cat, m.x, m.y - 8));
     return;
   }
   if (out.kind === 'already') {
@@ -315,7 +318,8 @@ function afterDig(out: Extract<DigOutcome, { kind: 'dug' }>): void {
     const dur = GAME.mole.showSeconds;
     moleShow = { x: out.x, y: out.y, start: now(), duration: dur };
     hud.setMessage(TEXT.mole.appear, 'good');
-    hud.showBubble(TEXT.mole.bubble, out.x, out.y - 10);
+    say(TEXT.moleTalk.wake, out.x, out.y - 10, GAME.mole.showSeconds * 0.55, true);
+    later(GAME.mole.showSeconds * 0.55, () => say(TEXT.moleTalk.join, out.x, out.y - 10, GAME.mole.showSeconds * 0.45, true));
     save.moleJoined = true;
     save.moles = Math.max(1, save.moles);
     startIdleClock(save, Date.now());
@@ -333,7 +337,7 @@ function afterDig(out: Extract<DigOutcome, { kind: 'dug' }>): void {
     // 새 두더지도 이번 현장에서 바로 한 번 거든다
     later(2, () => addCrewMole(out.x, out.y));
     moleShow = { x: out.x, y: out.y, start: now(), duration: 2 };
-    hud.showBubble(TEXT.mole.extraBubble, out.x, out.y - 10);
+    say(Math.random() < 0.5 ? TEXT.moleTalk.wake : TEXT.moleTalk.join, out.x, out.y - 10, 2, true);
     hud.setMessage(TEXT.mole.extra(save.moles), 'good');
     later(2, () => hud.hideBubble());
     endDelay = 1;
@@ -354,6 +358,42 @@ function addCrewMole(x: number, y: number): void {
   crew.push({ x, y, tx: t.x, ty: t.y, state: 'rest', timer: 0.3, face: 1, costume: moleCostume(crew.length) });
 }
 
+// ---------- 두더지 말풍선 ----------
+
+let lastLine = '';
+let nextChat = 0;
+let bubbleUntil = 0;
+
+/** 목록에서 하나 (바로 전 대사는 피한다) */
+function pickLine(list: string[]): string {
+  const pool = list.length > 1 ? list.filter((l) => l !== lastLine) : list;
+  lastLine = pool[Math.floor(Math.random() * pool.length)];
+  return lastLine;
+}
+
+/** 두더지가 한마디. 다른 말풍선이 떠 있으면 force일 때만 덮는다 */
+function say(list: string[], x: number, y: number, seconds = 1.8, force = false): void {
+  const t = now();
+  if (!force && t < bubbleUntil) return;
+  bubbleUntil = t + seconds;
+  hud.showBubble(pickLine(list), x, y);
+  later(seconds, () => {
+    if (now() >= bubbleUntil - 0.01) hud.hideBubble();
+  });
+}
+
+/** 현장에서 가끔 아무 두더지나 수다 */
+function crewChatter(): void {
+  const s = session;
+  if (!s || s.status !== 'playing' || crew.length === 0) return;
+  const t = now();
+  if (nextChat === 0) nextChat = t + 6 + Math.random() * 4;
+  if (t < nextChat) return;
+  nextChat = t + 9 + Math.random() * 7;
+  const m = crew[Math.floor(Math.random() * crew.length)];
+  say(TEXT.moleTalk.chatter, m.x, m.y - 8);
+}
+
 /** 돌아다니던 두더지가 알아서 판 자리 */
 function crewDig(m: CrewMole): void {
   const s = session;
@@ -365,13 +405,16 @@ function crewDig(m: CrewMole): void {
   if (out.newlyFound.length > 0) {
     out.newlyFound.forEach((i) => renderer.spawnWater(s.field.leaks[i].x, s.field.leaks[i].y));
     hud.setMessage(TEXT.mole.crewFound, 'good');
-    hud.showBubble(TEXT.mole.crewFoundBubble, out.x, out.y - 8);
-    later(1.5, () => hud.hideBubble());
+    say(TEXT.moleTalk.found, out.x, out.y - 8, 1.8, true);
   } else if (out.sniff) {
     hud.setMessage(TEXT.mole.crewSniff, 'good');
     hud.sniff();
+    say(TEXT.moleTalk.sniff, out.x, out.y - 8, 1.6, true);
   } else if (out.stage >= 2) {
     hud.setMessage(TEXT.mole.crewWet(TEXT.stage[out.stage]), 'normal');
+    say(TEXT.moleTalk.wet, out.x, out.y - 8);
+  } else if (Math.random() < 0.5) {
+    say(TEXT.moleTalk.dry, out.x, out.y - 8, 1.4);
   }
   if (out.status !== 'playing') later(0.6, () => finish(out.status === 'won'));
 }
@@ -446,6 +489,9 @@ function finish(won: boolean): void {
       footer: `${TEXT.card.footer} · ${new Date().toLocaleDateString('ko-KR')}`,
     });
 
+  // 끝나면 두더지 한 마리가 한마디
+  const m = crew[0];
+  if (m) say(won ? TEXT.moleTalk.win : TEXT.moleTalk.lose, m.x, m.y - 8, GAME.resultDelay + 1.5, true);
   later(GAME.resultDelay, () =>
     hud.showResult({
       won,
@@ -518,7 +564,10 @@ function frame(): void {
   const tNow = now();
   const dt = Math.min(0.1, Math.max(0, tNow - lastFrame));
   lastFrame = tNow;
-  if (session && !screenGame.hidden && !isModalOpen()) stepCrew(session, crew, dt, Math.random, crewDig);
+  if (session && !screenGame.hidden && !isModalOpen()) {
+    stepCrew(session, crew, dt, Math.random, crewDig);
+    crewChatter();
+  }
   if (session && !screenGame.hidden) {
     renderer.render(
       {

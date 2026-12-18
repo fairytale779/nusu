@@ -1001,3 +1001,41 @@ button.card:active {
   border: 3px dashed #c99c66;
   font-size: 14px;
 }
+
+/* 메인 화면 두더지 말풍선: 누르면 다른 말을 한다 */
+.home-frame {
+  position: relative;
+}
+.home-talk {
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  transform: translateX(-50%);
+  max-width: 80%;
+  padding: 4px 8px;
+  background: #fff;
+  color: #2a1e16;
+  border: 2px solid #1a110b;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.home-talk::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  margin-left: -5px;
+  border: 5px solid transparent;
+  border-top-color: #1a110b;
+  border-bottom: 0;
+}
+.home-talk.pop {
+  animation: talk-pop 0.25s ease-out;
+}
+@keyframes talk-pop {
+  0% { transform: translateX(-50%) scale(0.7); }
+  100% { transform: translateX(-50%) scale(1); }
+}

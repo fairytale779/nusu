@@ -90,6 +90,14 @@ function buyButton(check: BuyCheck, price: number, onBuy: () => void): HTMLEleme
   );
 }
 
+let lastHomeLine = '';
+/** 메인 화면 두더지 한마디 (바로 전 대사는 피한다) */
+function pickHomeLine(): string {
+  const pool = TEXT.moleTalk.home.filter((l) => l !== lastHomeLine);
+  lastHomeLine = pool[Math.floor(Math.random() * pool.length)];
+  return lastHomeLine;
+}
+
 export class Hub {
   private tab: Tab = 'offers';
   private styleSlot: CosmeticSlot = 'costume';
@@ -335,7 +343,28 @@ export class Hub {
         { class: 'home-hero' },
         h('h1', { class: 'logo' }, h('span', {}, TEXT.home.logoTop), TEXT.home.logo),
         h('div', { class: 'home-company' }, s.companyName ? `${s.companyName} · ${vehicleName(s.vehicle)}` : vehicleName(s.vehicle)),
-        h('div', { class: 'home-frame' }, this.homeCanvas),
+        h(
+          'div',
+          { class: 'home-frame' },
+          this.homeCanvas,
+          s.moleJoined
+            ? h(
+                'button',
+                {
+                  class: 'home-talk',
+                  title: '두더지한테 말 걸기',
+                  onclick: (e: Event) => {
+                    const el = e.currentTarget as HTMLElement;
+                    el.textContent = pickHomeLine();
+                    el.classList.remove('pop');
+                    void el.offsetWidth;
+                    el.classList.add('pop');
+                  },
+                },
+                pickHomeLine(),
+              )
+            : '',
+        ),
       ),
       this.renderIdle(),
       this.renderDispatch(),
