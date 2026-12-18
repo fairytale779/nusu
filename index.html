@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#2B1D14" />
+    <title>두더지 누수공사</title>
+  </head>
+  <body>
+    <div id="app">
+      <header id="hud">
+        <div id="mission-name"></div>
+        <div class="hud-stats">
+          <span id="mole-badge" class="mole-badge" hidden><canvas id="mole-icon"></canvas></span>
+          <span class="stat"><span id="leak-label"></span> <b id="leak-count">0/0</b></span>
+          <span class="stat"><span id="dig-label"></span> <b id="dig-count">0</b></span>
+        </div>
+      </header>
+
+      <main id="stage">
+        <div id="field-wrap">
+          <canvas id="field"></canvas>
+          <div id="tap-hint" hidden></div>
+          <div id="bubble" hidden></div>
+        </div>
+      </main>
+
+      <footer id="bottom">
+        <div id="play-panel">
+          <div id="message"></div>
+          <div id="tools"></div>
+        </div>
+        <div id="result" hidden>
+          <div id="result-title"></div>
+          <div id="result-summary"></div>
+          <div id="result-legend"></div>
+          <div class="result-buttons">
+            <button id="btn-retry" class="btn"></button>
+            <button id="btn-next" class="btn primary"></button>
+          </div>
+        </div>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
