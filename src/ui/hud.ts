@@ -1,22 +1,38 @@
-import { TEXT } from '../text/ko';
+import type { ToolId } from '../core/session';
+import { drawListenerIcon, drawShovel, drawThermalIcon } from '../render/art';
+import { pixelCanvas } from '../render/pixel';
 import { drawMoleIcon } from '../render/scene';
+import { TEXT } from '../text/ko';
+import { h } from './dom';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export type MessageTone = 'normal' | 'good' | 'warn';
 
+export interface ToolButton {
+  id: ToolId;
+  /** 남은 횟수. 삽은 null */
+  count: number | null;
+}
+
+export interface ResultButton {
+  label: string;
+  primary?: boolean;
+  onClick: () => void;
+}
+
 export interface ResultInfo {
   won: boolean;
   title: string;
   summary: string;
+  reward: string;
   hasRain: boolean;
-  showNext: boolean;
+  buttons: [ResultButton, ResultButton];
 }
 
-/** 버튼, 상단 표시, 메시지, 결과 카드 */
+/** 현장 화면: 상단 표시, 메시지, 장비 버튼, 결과 카드 */
 export class Hud {
   readonly canvas = $<HTMLCanvasElement>('field');
-  private wrap = $('field-wrap');
   private stage = $('stage');
   private missionName = $('mission-name');
   private leakCount = $('leak-count');
@@ -27,38 +43,52 @@ export class Hud {
   private bubble = $('bubble');
   private playPanel = $('play-panel');
   private result = $('result');
-  private btnRetry = $<HTMLButtonElement>('btn-retry');
-  private btnNext = $<HTMLButtonElement>('btn-next');
+  private tools = $('tools');
+  private btnA = $<HTMLButtonElement>('btn-result-a');
+  private btnB = $<HTMLButtonElement>('btn-result-b');
+  private sniffTimer = 0;
 
   constructor(private fieldW: number, private fieldH: number) {
     $('leak-label').textContent = TEXT.hud.leaks;
     $('dig-label').textContent = TEXT.hud.digs;
     this.hint.textContent = TEXT.tapHint;
-    this.btnRetry.textContent = TEXT.buttons.retry;
-    this.btnNext.textContent = TEXT.buttons.next;
-    drawMoleIcon($<HTMLCanvasElement>('mole-icon'));
-
-    // M1은 삽만. 나머지 칸은 잠김으로 보여 준다.
-    const tools = $('tools');
-    tools.innerHTML = '';
-    const shovel = document.createElement('button');
-    shovel.className = 'tool selected';
-    shovel.textContent = TEXT.buttons.shovel;
-    tools.appendChild(shovel);
-    for (let i = 0; i < 2; i++) {
-      const b = document.createElement('button');
-      b.className = 'tool locked';
-      b.textContent = TEXT.buttons.locked;
-      b.disabled = true;
-      tools.appendChild(b);
-    }
   }
 
-  onRetry(fn: () => void): void {
-    this.btnRetry.onclick = fn;
+  onLeave(fn: () => void): void {
+    $('btn-leave').onclick = fn;
   }
-  onNext(fn: () => void): void {
-    this.btnNext.onclick = fn;
+  onHelp(fn: () => void): void {
+    $('btn-help').onclick = fn;
+  }
+
+  /** 장비 버튼을 다시 만든다 */
+  setTools(
+    list: ToolButton[],
+    selected: ToolId,
+    look: { shovel: string; costume: string },
+    onPick: (id: ToolId) => void,
+  ): void {
+    this.tools.classList.toggle('many', list.length >= 4);
+    this.tools.replaceChildren(
+      ...list.map((t) => {
+        let icon: HTMLCanvasElement;
+        if (t.id === 'shovel') icon = pixelCanvas(7, 12, 2, (c) => drawShovel(c, 0, 0, look.shovel));
+        else if (t.id === 'listener') icon = pixelCanvas(9, 9, 2, (c) => drawListenerIcon(c, 0, 0));
+        else if (t.id === 'thermal') icon = pixelCanvas(9, 9, 2, (c) => drawThermalIcon(c, 0, 0));
+        else icon = pixelCanvas(14, 13, 2, (c) => drawMoleIcon(c.canvas, look.costume));
+        return h(
+          'button',
+          {
+            class: `tool${t.id === selected ? ' selected' : ''}`,
+            disabled: t.count !== null && t.count <= 0,
+            onclick: () => onPick(t.id),
+          },
+          icon,
+          TEXT.tools[t.id],
+          t.count !== null && h('span', { class: 'count' }, String(t.count)),
+        );
+      }),
+    );
   }
 
   /** 현장 크기를 화면에 맞춘다. 정수배를 우선하고, 너무 작아지면 실수배. */
@@ -68,13 +98,12 @@ export class Hud {
     const border = 6;
     const availW = this.stage.clientWidth - border;
     const availH = this.stage.clientHeight - border;
+    if (availW <= 0 || availH <= 0) return;
     const s = Math.max(0.5, Math.min(availW / this.fieldW, availH / this.fieldH));
     const whole = Math.floor(s);
     const scale = whole >= 1 && whole / s >= 0.85 ? whole : s;
-    const w = Math.floor(this.fieldW * scale);
-    const h = Math.floor(this.fieldH * scale);
-    this.canvas.style.width = `${w}px`;
-    this.canvas.style.height = `${h}px`;
+    this.canvas.style.width = `${Math.floor(this.fieldW * scale)}px`;
+    this.canvas.style.height = `${Math.floor(this.fieldH * scale)}px`;
   }
 
   /** 화면 좌표 → 현장 픽셀 좌표 */
@@ -114,8 +143,17 @@ export class Hud {
     this.message.classList.add('flash');
   }
 
-  showMoleBadge(show: boolean): void {
+  showMoleBadge(show: boolean, costume = 'costume.none'): void {
     this.moleBadge.hidden = !show;
+    if (show) drawMoleIcon($<HTMLCanvasElement>('mole-icon'), costume);
+  }
+
+  sniff(): void {
+    this.moleBadge.classList.remove('sniff');
+    void this.moleBadge.offsetWidth;
+    this.moleBadge.classList.add('sniff');
+    clearTimeout(this.sniffTimer);
+    this.sniffTimer = window.setTimeout(() => this.moleBadge.classList.remove('sniff'), 1200);
   }
 
   showHint(show: boolean): void {
@@ -141,6 +179,7 @@ export class Hud {
     this.result.className = info.won ? 'won' : 'lost';
     $('result-title').textContent = info.title;
     $('result-summary').textContent = info.summary;
+    $('result-reward').textContent = info.reward;
     const legend: [string, string][] = [
       ['#FFE08A', TEXT.result.legendFound],
       ['#D8423A', TEXT.result.legendMissed],
@@ -150,16 +189,17 @@ export class Hud {
     $('result-legend').innerHTML = legend
       .map(([c, label]) => `<span><i style="background:${c}"></i>${label}</span>`)
       .join('');
-    this.btnNext.hidden = !info.showNext;
-    this.btnRetry.className = info.showNext ? 'btn' : 'btn primary';
+    const [a, b] = info.buttons;
+    this.btnA.textContent = a.label;
+    this.btnA.className = a.primary ? 'btn primary' : 'btn';
+    this.btnA.onclick = a.onClick;
+    this.btnB.textContent = b.label;
+    this.btnB.className = b.primary ? 'btn primary' : 'btn';
+    this.btnB.onclick = b.onClick;
   }
 
   hideResult(): void {
     this.result.hidden = true;
     this.playPanel.hidden = false;
-  }
-
-  get fieldElement(): HTMLElement {
-    return this.wrap;
   }
 }

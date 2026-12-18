@@ -95,6 +95,6 @@ describe('첫 두더지', () => {
 
   it('2번째 의뢰부터, 또는 이미 합류했으면 나오지 않는다', () => {
     expect(buildRunConfig(1).moleEnabled).toBe(false);
-    expect(buildRunConfig(0, {}, true).moleEnabled).toBe(false);
+    expect(buildRunConfig(0, {}, { moleJoined: true }).moleEnabled).toBe(false);
   });
 });

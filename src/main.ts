@@ -1,93 +1,266 @@
 import './style.css';
 import { GAME } from './config/game';
+import { applyResult } from './core/economy';
+import { listOffers, type Offer } from './core/offers';
 import { randomSeed } from './core/rng';
 import { buildRunConfig, type Overrides } from './core/runConfig';
-import { createSession, dig, foundCount, type Session } from './core/session';
+import { loadSave, newSave, writeSave, type SaveData } from './core/save';
+import {
+  createSession,
+  dig,
+  foundCount,
+  listen,
+  scanThermal,
+  type DigOutcome,
+  type Session,
+  type ToolId,
+} from './core/session';
+import type { LookFull } from './render/card';
 import { FieldRenderer, type MoleShow } from './render/scene';
 import { TEXT } from './text/ko';
 import { setupDev } from './ui/dev';
-import { Hud } from './ui/hud';
+import { Hub, offerIntro, offerName } from './ui/hub';
+import { Hud, type ToolButton } from './ui/hud';
+import { closeModal, isModalOpen, openModal } from './ui/modal';
+import { openLoadout, openShareCard, openTruckCelebration } from './ui/panels';
+import { buildRules } from './ui/rules';
+import { h } from './ui/dom';
 
 const W = GAME.field.width;
 const H = GAME.field.height;
 
+let save: SaveData = loadSave();
+const persist = () => writeSave(save);
+
 const hud = new Hud(W, H);
 const renderer = new FieldRenderer(hud.canvas, W, H);
 
-let missionIndex = 0;
-let session: Session;
+const screenHub = document.getElementById('screen-hub') as HTMLElement;
+const screenGame = document.getElementById('screen-game') as HTMLElement;
+
+let offer: Offer | null = null;
+let session: Session | null = null;
 let overrides: Overrides = {};
-let moleJoined = false;
+let tool: ToolId = 'shovel';
 let xray = false;
 let endAt: number | null = null;
 let moleShow: MoleShow | null = null;
 let pending: number[] = [];
+let lastReward = { total: 0 };
 
 const now = () => performance.now() / 1000;
 const later = (sec: number, fn: () => void) => pending.push(window.setTimeout(fn, sec * 1000));
+const look = () => save.cosmetics.equipped;
+const lookFull = (): LookFull => ({
+  vehicle: save.vehicle,
+  paint: look().paint,
+  deco: look().deco,
+  costume: save.moleJoined ? look().costume : 'costume.none',
+  moles: save.moleJoined ? Math.max(1, save.moles) : 0,
+});
 
-function missionText(index: number) {
-  const m = TEXT.missions[index];
-  return m ?? { name: TEXT.missionName(index), intro: TEXT.missionIntro };
+// ---------- 규칙 ----------
+
+function showRules(onClose?: () => void): void {
+  const body = buildRules({ tools: save.equipment.length > 0 || save.moleJoined });
+  body.append(
+    h(
+      'div',
+      { class: 'modal-actions' },
+      h('button', { class: 'btn primary', onclick: () => closeModal() }, TEXT.rules.ok),
+    ),
+  );
+  openModal(body, {
+    onClose: () => {
+      if (!save.seenRules) {
+        save.seenRules = true;
+        persist();
+      }
+      onClose?.();
+    },
+  });
 }
 
-function start(index: number): void {
+// ---------- 허브 ----------
+
+const hub = new Hub({
+  get save() {
+    return save;
+  },
+  persist,
+  chooseOffer,
+  onTruckBought: () => {
+    save.truckCelebrated = true;
+    persist();
+    openTruckCelebration(lookFull(), () => hub.render());
+  },
+  openProfileCard: () =>
+    void openShareCard(lookFull(), {
+      company: save.companyName || TEXT.defaultCompany,
+      title: TEXT.card.profileTitle,
+      lines: [
+        TEXT.card.line2(save.stats.missions, save.stats.leaksFound),
+        `${TEXT.vehicles[save.vehicle].name} · ${TEXT.my.moles(Math.max(save.moleJoined ? 1 : 0, save.moles))}`,
+      ],
+      footer: TEXT.card.footer,
+    }),
+  showRules: () => showRules(),
+  resetAll: () => {
+    if (!confirm(TEXT.my.resetConfirm)) return;
+    save = newSave();
+    persist();
+    hub.show('offers');
+  },
+});
+
+function showHub(tab?: Parameters<Hub['show']>[0]): void {
   pending.forEach(clearTimeout);
   pending = [];
-  missionIndex = index;
+  session = null;
+  screenGame.hidden = true;
+  screenHub.hidden = false;
+  hub.show(tab);
+}
+
+function chooseOffer(o: Offer): void {
+  if (o.locked || o.comingSoon) return;
+  if (save.equipment.length === 0) startGame(o);
+  else openLoadout(save, offerName(o), persist, () => startGame(o));
+}
+
+// ---------- 현장 ----------
+
+function toolButtons(s: Session): ToolButton[] {
+  const list: ToolButton[] = [{ id: 'shovel', count: null }];
+  if (s.cfg.listenerUses > 0) list.push({ id: 'listener', count: s.uses.listener });
+  if (s.cfg.thermalUses > 0) list.push({ id: 'thermal', count: s.uses.thermal });
+  if (s.cfg.moleWithYou) list.push({ id: 'mole', count: s.uses.mole });
+  return list;
+}
+
+function refreshTools(): void {
+  if (!session) return;
+  hud.setTools(toolButtons(session), tool, look(), pickTool);
+}
+
+function pickTool(id: ToolId): void {
+  if (!session || session.status !== 'playing') return;
+  tool = id;
+  refreshTools();
+  if (id === 'listener') hud.setMessage(TEXT.tools.pickListener);
+  if (id === 'thermal') hud.setMessage(TEXT.tools.pickThermal);
+  if (id === 'mole') hud.setMessage(TEXT.tools.pickMole);
+}
+
+function startGame(o: Offer): void {
+  pending.forEach(clearTimeout);
+  pending = [];
+  offer = o;
+  const missionIndex = o.storyIndex ?? 99;
   const seed = overrides.seed ?? randomSeed();
-  session = createSession(index, seed, buildRunConfig(index, overrides, moleJoined));
+  const cfg = buildRunConfig(missionIndex, overrides, {
+    moleJoined: save.moleJoined,
+    loadout: save.loadout,
+    params: o.params,
+  });
+  session = createSession(missionIndex, seed, cfg);
+  tool = 'shovel';
   endAt = null;
   moleShow = null;
   renderer.clearEffects();
 
-  const mt = missionText(index);
+  screenHub.hidden = true;
+  screenGame.hidden = false;
   hud.hideResult();
   hud.hideBubble();
-  hud.setMission(mt.name);
-  hud.setMessage(mt.intro);
-  hud.showHint(session.digs.length === 0 && index === 0);
-  hud.showMoleBadge(moleJoined);
+  hud.setMission(offerName(o));
+  hud.setMessage(offerIntro(o));
+  hud.showHint(o.storyIndex === 0);
+  hud.showMoleBadge(save.moleJoined, look().costume);
+  refreshTools();
   updateCounts();
+  hud.fitField();
   dev?.refresh();
+
+  // 첫 의뢰에서는 규칙 설명을 한 번 먼저 보여 준다
+  if (!save.seenRules) showRules();
 }
 
 function updateCounts(): void {
+  if (!session) return;
   hud.setCounts(foundCount(session), session.field.leaks.length, session.digsLeft);
 }
 
 function stageMessage(stage: number, trend: 1 | 0 | -1 | null): string {
   let text = TEXT.stage[stage];
-  if (missionIndex === 0) text += TEXT.tutorial[stage];
+  if (session?.missionIndex === 0) text += TEXT.tutorial[stage];
   else if (trend === 1) text += ' ' + TEXT.trendWetter;
   else if (trend === -1) text += ' ' + TEXT.trendDrier;
   return text;
 }
 
 function onTap(clientX: number, clientY: number): void {
-  if (!session || session.status !== 'playing') return;
+  const s = session;
+  if (!s || s.status !== 'playing' || isModalOpen()) return;
   const p = hud.toField(clientX, clientY);
   if (p.x < 0 || p.y < 0 || p.x >= W || p.y >= H) return;
-  const out = dig(session, p.x, p.y);
-  if (out.kind === 'ignored') return;
   hud.showHint(false);
+
+  if (tool === 'listener') {
+    const r = listen(s, p.x, p.y);
+    if (!r) return;
+    renderer.ping(r.x, r.y, s.cfg.listenerRadius, r.level, now());
+    hud.setMessage(TEXT.tools.listen[r.level], r.level >= 2 ? 'good' : 'normal');
+    tool = 'shovel';
+    refreshTools();
+    return;
+  }
+  if (tool === 'thermal') {
+    const cold = scanThermal(s, p.x, p.y);
+    if (cold === null) return;
+    hud.setMessage(TEXT.tools.thermalResult(cold), cold > 0.35 ? "good" : "normal");
+    tool = 'shovel';
+    refreshTools();
+    return;
+  }
+
+  const byMole = tool === 'mole';
+  const out = dig(s, p.x, p.y, byMole);
+  if (out.kind === 'ignored') return;
   if (out.kind === 'already') {
     hud.setMessage(TEXT.already, 'warn');
     return;
   }
+  if (byMole) {
+    tool = 'shovel';
+    moleShow = { x: out.x, y: out.y, start: now(), duration: 1.3 };
+    hud.showBubble(TEXT.mole.digBubble, out.x, out.y - 10);
+    later(1.3, () => hud.hideBubble());
+  } else {
+    renderer.swing(out.x, out.y, now());
+  }
+  afterDig(out);
+}
 
-  renderer.spawnDirt(out.x, out.y, out.stage);
+function afterDig(out: Extract<DigOutcome, { kind: 'dug' }>): void {
+  const s = session;
+  if (!s) return;
+  renderer.spawnDig(out.x, out.y, out.stage, look().effect);
   out.newlyFound.forEach((i) => {
-    const l = session.field.leaks[i];
+    const l = s.field.leaks[i];
     renderer.spawnWater(l.x, l.y);
   });
   updateCounts();
+  refreshTools();
 
-  const total = session.field.leaks.length;
-  const msg =
-    out.newlyFound.length > 0
-      ? TEXT.found(foundCount(session), total)
-      : stageMessage(out.stage, out.trend);
+  const total = s.field.leaks.length;
+  let msg =
+    out.newlyFound.length > 0 ? TEXT.found(foundCount(s), total) : stageMessage(out.stage, out.trend);
+  if (out.byMole && out.newlyFound.length === 0) msg = `${TEXT.mole.dug} ${TEXT.stage[out.stage]}`;
+  if (out.sniff) {
+    msg += ` ${TEXT.mole.sniff}`;
+    hud.sniff();
+  }
   const tone = out.newlyFound.length > 0 ? 'good' : 'normal';
 
   let endDelay = 0;
@@ -96,81 +269,149 @@ function onTap(clientX: number, clientY: number): void {
     moleShow = { x: out.x, y: out.y, start: now(), duration: dur };
     hud.setMessage(TEXT.mole.appear, 'good');
     hud.showBubble(TEXT.mole.bubble, out.x, out.y - 10);
-    moleJoined = true;
+    save.moleJoined = true;
+    save.moles = Math.max(1, save.moles);
+    persist();
     later(dur, () => {
       hud.hideBubble();
-      hud.showMoleBadge(true);
-      if (session.status === 'playing') hud.setMessage(`${TEXT.mole.joined} ${msg}`, tone);
+      hud.showMoleBadge(true, look().costume);
+      if (session?.status === 'playing') hud.setMessage(`${TEXT.mole.joined} ${msg}`, tone);
     });
     endDelay = dur;
+  } else if (out.extraMole) {
+    save.moles = Math.max(1, save.moles) + 1;
+    persist();
+    moleShow = { x: out.x, y: out.y, start: now(), duration: 2 };
+    hud.showBubble(TEXT.mole.extraBubble, out.x, out.y - 10);
+    hud.setMessage(TEXT.mole.extra(save.moles), 'good');
+    later(2, () => hud.hideBubble());
+    endDelay = 1;
   } else {
     hud.setMessage(msg, tone);
   }
 
-  if (out.status !== 'playing') {
-    later(endDelay, () => finish(out.status === 'won'));
-  }
+  if (out.status !== 'playing') later(endDelay, () => finish(out.status === 'won'));
 }
 
 function finish(won: boolean): void {
+  const s = session;
+  const o = offer;
+  if (!s || !o) return;
   endAt = now();
-  const total = session.field.leaks.length;
+  const total = s.field.leaks.length;
+  const found = foundCount(s);
+  const reward = applyResult(save, {
+    won,
+    digsLeft: s.digsLeft,
+    found,
+    base: o.base,
+    storyIndex: o.storyIndex,
+  });
+  lastReward = reward;
+  persist();
+
+  const share = () =>
+    void openShareCard(lookFull(), {
+      company: save.companyName || TEXT.defaultCompany,
+      title: TEXT.card.winTitle(offerName(o)),
+      lines: [
+        TEXT.card.line1(total, s.digsLeft),
+        `+${lastReward.total} ${TEXT.coin}`,
+        TEXT.card.line2(save.stats.missions, save.stats.leaksFound),
+      ],
+      footer: `${TEXT.card.footer} · ${new Date().toLocaleDateString('ko-KR')}`,
+    });
+
   later(GAME.resultDelay, () =>
     hud.showResult({
       won,
       title: won ? TEXT.result.winTitle : TEXT.result.loseTitle,
-      summary: won
-        ? TEXT.result.winSummary(total, session.digsLeft)
-        : TEXT.result.loseSummary(foundCount(session), total),
-      hasRain: session.field.rains.length > 0,
-      showNext: won,
+      summary: won ? TEXT.result.winSummary(total, s.digsLeft) : TEXT.result.loseSummary(found, total),
+      reward: TEXT.result.reward(reward.total, reward.base, reward.bonus, won),
+      hasRain: s.field.rains.length > 0,
+      buttons: won
+        ? [
+            { label: TEXT.buttons.share, onClick: share },
+            { label: TEXT.buttons.list, primary: true, onClick: () => showHub('offers') },
+          ]
+        : [
+            { label: TEXT.buttons.list, onClick: () => showHub('offers') },
+            { label: TEXT.buttons.retry, primary: true, onClick: () => startGame(o) },
+          ],
     }),
   );
 }
 
-hud.onRetry(() => start(missionIndex));
-hud.onNext(() => start(missionIndex + 1));
+hud.onLeave(() => {
+  if (session?.status === 'playing' && !confirm(TEXT.leaveConfirm)) return;
+  showHub('offers');
+});
+hud.onHelp(() => showRules());
 
 hud.canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   onTap(e.clientX, e.clientY);
 });
 
+// ---------- 개발용 ----------
+
 const dev = setupDev({
   current: () => ({
-    mission: missionIndex,
-    seed: session.field.seed,
-    radius: session.cfg.shovelRadius,
-    digs: session.cfg.digs,
-    leaks: session.cfg.leaks,
-    rains: session.cfg.rains,
+    mission: offer?.storyIndex ?? Math.min(save.storyIndex, GAME.missions.length - 1),
+    seed: session?.field.seed ?? 0,
+    radius: session?.cfg.shovelRadius ?? GAME.shovel.radius,
+    digs: session?.cfg.digs ?? 0,
+    leaks: session?.cfg.leaks ?? 0,
+    rains: session?.cfg.rains ?? 0,
   }),
   apply: (mission, o) => {
     overrides = o;
-    moleJoined = false;
-    start(mission);
+    const story = Math.min(mission, GAME.missions.length - 1);
+    const base = listOffers({ ...save, storyIndex: story })[0];
+    const isStory = mission < GAME.missions.length;
+    startGame({ ...base, kind: isStory ? 'story' : 'yard', storyIndex: isStory ? mission : null });
   },
   reset: () => {
     overrides = {};
-    moleJoined = false;
-    start(missionIndex);
+    if (offer) startGame(offer);
   },
   setXray: (on) => {
     xray = on;
   },
+  addCoins: () => {
+    save.coins += 500;
+    persist();
+    hub.render();
+  },
 });
+
+// ---------- 루프 ----------
 
 window.addEventListener('resize', () => hud.fitField());
 window.visualViewport?.addEventListener('resize', () => hud.fitField());
 
 function frame(): void {
-  renderer.render(
-    { session, xray, endAt, revealSpeed: GAME.revealSpeed, mole: moleShow },
-    now(),
-  );
+  if (session && !screenGame.hidden) {
+    renderer.render(
+      {
+        session,
+        xray,
+        endAt,
+        revealSpeed: GAME.revealSpeed,
+        mole: moleShow,
+        look: { costume: look().costume, shovel: look().shovel, effect: look().effect },
+      },
+      now(),
+    );
+  }
   requestAnimationFrame(frame);
 }
 
-start(0);
+// 처음 켰을 때: 튜토리얼 중이면 바로 다음 의뢰로, 아니면 의뢰 목록
+if (save.storyIndex === 0 && save.stats.missions === 0) {
+  startGame(listOffers(save)[0]);
+} else {
+  showHub('offers');
+}
 hud.fitField();
 requestAnimationFrame(frame);

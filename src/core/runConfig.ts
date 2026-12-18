@@ -1,4 +1,4 @@
-import { GAME, missionParams } from '../config/game';
+import { GAME, missionParams, type EquipmentId, type MissionParams } from '../config/game';
 import type { RunConfig } from './session';
 
 /** 개발용 화면에서 덮어쓸 수 있는 값 */
@@ -10,12 +10,24 @@ export interface Overrides {
   rains?: number;
 }
 
+export interface RunContext {
+  /** 첫 두더지가 이미 합류했는지 */
+  moleJoined?: boolean;
+  /** 실은 장비 */
+  loadout?: EquipmentId[];
+  /** 의뢰 목록에서 고른 의뢰의 난이도. 없으면 튜토리얼 표를 쓴다 */
+  params?: MissionParams;
+}
+
 export function buildRunConfig(
   missionIndex: number,
   overrides: Overrides = {},
-  moleAlreadyJoined = false,
+  ctx: RunContext = {},
 ): RunConfig {
-  const m = missionParams(missionIndex);
+  const m = ctx.params ?? missionParams(missionIndex);
+  const loadout = ctx.loadout ?? [];
+  const joined = ctx.moleJoined ?? false;
+  const t = GAME.tools;
   return {
     width: GAME.field.width,
     height: GAME.field.height,
@@ -26,7 +38,17 @@ export function buildRunConfig(
     digs: overrides.digs ?? m.digs,
     shovelRadius: overrides.shovelRadius ?? GAME.shovel.radius,
     alreadyDugRatio: GAME.shovel.alreadyDugRatio,
-    moleEnabled: missionIndex === GAME.mole.missionIndex && !moleAlreadyJoined,
+    moleEnabled: missionIndex === GAME.mole.missionIndex && !joined,
     moleForceOnDig: GAME.mole.forceOnDig,
+    moleWithYou: joined,
+    moleDigs: GAME.mole.digsPerSite,
+    moleSniffRadius: GAME.mole.sniffRadius,
+    extraMoleChance: GAME.mole.extraChance,
+    listenerUses: loadout.includes('listener') ? t.listener.usesPerSite : 0,
+    listenerRadius: t.listener.radius,
+    listenerBands: [...t.listener.bands],
+    thermalUses: loadout.includes('thermal') ? t.thermal.usesPerSite : 0,
+    thermalRadius: t.thermal.radius,
+    thermalRange: t.thermal.range,
   };
 }

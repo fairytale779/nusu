@@ -40,6 +40,24 @@ export interface MissionParams {
   digs: number;
 }
 
+export type VehicleId = 'cart' | 'bike' | 'truck';
+export type EquipmentId = 'listener' | 'thermal';
+export type OfferKind = 'yard' | 'bigYard' | 'villa';
+
+export interface VehicleDef {
+  id: VehicleId;
+  price: number;
+  slots: number;
+}
+export interface EquipmentDef {
+  id: EquipmentId;
+  price: number;
+}
+export interface OfferDef extends MissionParams {
+  base: number;
+  needs: VehicleId;
+}
+
 export const GAME = {
   field: { width: 160, height: 180 },
 
@@ -88,7 +106,59 @@ export const GAME = {
     forceOnDig: 3,
     /** 등장 연출 길이(초) */
     showSeconds: 2.6,
+    /** 능력: 현장당 몇 번 대신 파 주는지 (삽질 소모 없음) */
+    digsPerSite: 1,
+    /** 못 찾은 누수가 이 거리 안이면 코를 킁킁거린다 */
+    sniffRadius: 22,
+    /** 첫 두더지 이후, 마른 흙만 나온 삽질에서 새 두더지가 나올 확률 */
+    extraChance: 0.04,
   },
+
+  /** 장비. 범위는 반지름(픽셀) */
+  tools: {
+    listener: {
+      radius: 30,
+      usesPerSite: 2,
+      /** 가장 가까운 못 찾은 누수까지 거리 → 소리 3(큼) / 2 / 1 / 0(조용) */
+      bands: [10, 20, 30],
+    },
+    thermal: {
+      radius: 24,
+      usesPerSite: 1,
+      /** 이 거리에서 가장 따뜻하고(빨강), 0에서 가장 차갑다(파랑) */
+      range: 70,
+    },
+  },
+
+  /** PLAN 6.2 초반 경제 */
+  economy: {
+    successBase: 100,
+    perDigLeft: 5,
+    failPerLeak: 20,
+  },
+
+  /** 이동수단. 순서대로만 살 수 있다 */
+  vehicles: [
+    { id: 'cart', price: 0, slots: 1 },
+    { id: 'bike', price: 150, slots: 2 },
+    { id: 'truck', price: 350, slots: 3 },
+  ] as VehicleDef[],
+
+  equipment: [
+    { id: 'listener', price: 200 },
+    { id: 'thermal', price: 600 },
+  ] as EquipmentDef[],
+
+  /** 튜토리얼 4건이 끝난 뒤 의뢰 목록에 뜨는 의뢰 종류 */
+  offers: {
+    yard: { leaks: 3, rains: 2, digs: 16, base: 100, needs: 'cart' },
+    bigYard: { leaks: 4, rains: 2, digs: 20, base: 160, needs: 'bike' },
+    /** 빌라는 고유 규칙이 아직 정해지지 않아 잠김으로만 보여 준다 */
+    villa: { leaks: 0, rains: 0, digs: 0, base: 0, needs: 'truck' },
+  } as Record<OfferKind, OfferDef>,
+  /** 목록에 동시에 뜨는 마당 의뢰 수 */
+  yardOffers: 2,
+  bigYardOffers: 1,
 
   /** 끝났을 때 땅속이 열리는 속도 (픽셀/초) */
   revealSpeed: 260,

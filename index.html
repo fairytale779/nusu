@@ -11,39 +11,72 @@
   </head>
   <body>
     <div id="app">
-      <header id="hud">
-        <div id="mission-name"></div>
-        <div class="hud-stats">
-          <span id="mole-badge" class="mole-badge" hidden><canvas id="mole-icon"></canvas></span>
-          <span class="stat"><span id="leak-label"></span> <b id="leak-count">0/0</b></span>
-          <span class="stat"><span id="dig-label"></span> <b id="dig-count">0</b></span>
-        </div>
-      </header>
-
-      <main id="stage">
-        <div id="field-wrap">
-          <canvas id="field"></canvas>
-          <div id="tap-hint" hidden></div>
-          <div id="bubble" hidden></div>
-        </div>
-      </main>
-
-      <footer id="bottom">
-        <div id="play-panel">
-          <div id="message"></div>
-          <div id="tools"></div>
-        </div>
-        <div id="result" hidden>
-          <div id="result-title"></div>
-          <div id="result-summary"></div>
-          <div id="result-legend"></div>
-          <div class="result-buttons">
-            <button id="btn-retry" class="btn"></button>
-            <button id="btn-next" class="btn primary"></button>
+      <!-- 의뢰 · 상점 · 꾸미기 · 마이 -->
+      <section id="screen-hub" class="screen" hidden>
+        <header class="hub-top">
+          <div id="hub-company"></div>
+          <div class="hub-right">
+            <span class="coin-pill"><i class="coin"></i><b id="hub-coins">0</b></span>
+            <button id="hub-help" class="icon-btn" aria-label="규칙">?</button>
           </div>
-        </div>
-      </footer>
+        </header>
+        <div id="hub-body"></div>
+        <nav id="tabbar">
+          <button data-tab="offers"></button>
+          <button data-tab="shop"></button>
+          <button data-tab="style"></button>
+          <button data-tab="my"></button>
+        </nav>
+      </section>
+
+      <!-- 현장 -->
+      <section id="screen-game" class="screen" hidden>
+        <header id="hud">
+          <div class="hud-left">
+            <button id="btn-leave" class="icon-btn" aria-label="나가기">&lt;</button>
+            <div id="mission-name"></div>
+          </div>
+          <div class="hud-stats">
+            <span id="mole-badge" class="mole-badge" hidden><canvas id="mole-icon"></canvas></span>
+            <span class="stat"><span id="leak-label"></span> <b id="leak-count">0/0</b></span>
+            <span class="stat"><span id="dig-label"></span> <b id="dig-count">0</b></span>
+            <button id="btn-help" class="icon-btn" aria-label="규칙">?</button>
+          </div>
+        </header>
+
+        <main id="stage">
+          <div id="field-wrap">
+            <canvas id="field"></canvas>
+            <div id="tap-hint" hidden></div>
+            <div id="bubble" hidden></div>
+          </div>
+        </main>
+
+        <footer id="bottom">
+          <div id="play-panel">
+            <div id="message"></div>
+            <div id="tools"></div>
+          </div>
+          <div id="result" hidden>
+            <div id="result-title"></div>
+            <div id="result-summary"></div>
+            <div id="result-reward"></div>
+            <div id="result-legend"></div>
+            <div class="result-buttons">
+              <button id="btn-result-a" class="btn"></button>
+              <button id="btn-result-b" class="btn primary"></button>
+            </div>
+          </div>
+        </footer>
+      </section>
     </div>
+
+    <div id="modal" hidden>
+      <div class="modal-card">
+        <div id="modal-body"></div>
+      </div>
+    </div>
+    <div id="toast" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

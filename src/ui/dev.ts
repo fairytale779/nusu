@@ -8,6 +8,7 @@ export interface DevHooks {
   apply(mission: number, overrides: Overrides): void;
   reset(): void;
   setXray(on: boolean): void;
+  addCoins(): void;
 }
 
 /** 주소에 ?dev 가 있으면 개발용 패널을 붙인다. */
@@ -31,7 +32,7 @@ export function setupDev(hooks: DevHooks): { refresh: () => void } | null {
     <label>${T.rains}<input id="dv-rains" type="number" min="0" max="8" /></label>
     <label>${T.xray}<input id="dv-xray" type="checkbox" /></label>
     <div class="row"><button id="dv-apply">${T.apply}</button></div>
-    <div class="row"><button id="dv-reset">${T.reset}</button></div>
+    <div class="row"><button id="dv-reset">${T.reset}</button><button id="dv-coins">${T.coins}</button></div>
     <div class="muted">${T.current}: <span id="dv-current"></span></div>
     <div class="muted">기본 삽 범위 ${GAME.shovel.radius}px · 현장 ${GAME.field.width}×${GAME.field.height}</div>
   `;
@@ -74,6 +75,8 @@ export function setupDev(hooks: DevHooks): { refresh: () => void } | null {
     hooks.reset();
     refresh();
   };
+
+  (panel.querySelector('#dv-coins') as HTMLButtonElement).onclick = () => hooks.addCoins();
 
   return { refresh };
 }

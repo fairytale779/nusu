@@ -1,5 +1,14 @@
-import { COVER_COLORS, RIM_COLOR, RIM_REVEAL_COLOR, SOIL_COLORS } from '../config/palette';
+import {
+  COVER_COLORS,
+  LISTENER_COLORS,
+  RIM_COLOR,
+  RIM_REVEAL_COLOR,
+  SOIL_COLORS,
+  THERMAL_COLORS,
+} from '../config/palette';
 import type { Session } from '../core/session';
+import { drawMole, drawShovel } from './art';
+import { dottedRing, px } from './pixel';
 import { coverTone, soilTone } from './soil';
 import { drawSprite, FOUNTAIN, MISSED, MOLE, RAIN, spriteSize } from './sprites';
 
@@ -12,6 +21,8 @@ function pack(hex: string): number {
   return ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
 }
 
+type Shape = 'dot' | 'star' | 'heart' | 'ring';
+
 interface Particle {
   x: number;
   y: number;
@@ -20,6 +31,8 @@ interface Particle {
   life: number;
   max: number;
   color: string;
+  shape: Shape;
+  gravity: number;
 }
 
 export interface MoleShow {
@@ -27,6 +40,12 @@ export interface MoleShow {
   y: number;
   start: number;
   duration: number;
+}
+
+export interface Look {
+  costume: string;
+  shovel: string;
+  effect: string;
 }
 
 export interface SceneState {
@@ -37,7 +56,10 @@ export interface SceneState {
   endAt: number | null;
   revealSpeed: number;
   mole: MoleShow | null;
+  look: Look;
 }
+
+const BAYER = [0, 0.5, 0.75, 0.25];
 
 export class FieldRenderer {
   private ctx: CanvasRenderingContext2D;
@@ -45,10 +67,13 @@ export class FieldRenderer {
   private buf: Uint32Array;
   private soil = SOIL_COLORS.map((c) => c.map(pack));
   private cover = COVER_COLORS.map(pack);
+  private thermal = THERMAL_COLORS.map(pack);
   private rim = pack(RIM_COLOR);
   private rimReveal = pack(RIM_REVEAL_COLOR);
   private coverCache: Uint8Array;
   private particles: Particle[] = [];
+  private swings: { x: number; y: number; start: number }[] = [];
+  private pings: { x: number; y: number; r: number; level: number; start: number }[] = [];
   private lastT = 0;
 
   constructor(canvas: HTMLCanvasElement, private width: number, private height: number) {
@@ -67,24 +92,44 @@ export class FieldRenderer {
 
   clearEffects(): void {
     this.particles = [];
+    this.swings = [];
+    this.pings = [];
   }
 
-  /** 삽질할 때 흙이 튄다 */
-  spawnDirt(x: number, y: number, stage: number): void {
-    const colors = [...COVER_COLORS.slice(0, 3), SOIL_COLORS[Math.min(stage, 3)][0]];
-    for (let i = 0; i < 14; i++) {
-      const a = Math.PI * (1.1 + Math.random() * 0.8);
-      const sp = 30 + Math.random() * 50;
-      this.particles.push({
-        x,
-        y,
-        vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp,
-        life: 0,
-        max: 0.35 + Math.random() * 0.25,
-        color: colors[i % colors.length],
-      });
-    }
+  /** 삽이 푹 꽂히는 모습 */
+  swing(x: number, y: number, t: number): void {
+    this.swings.push({ x, y, start: t });
+  }
+
+  /** 청음기 소리 퍼짐 */
+  ping(x: number, y: number, r: number, level: number, t: number): void {
+    this.pings.push({ x, y, r, level, start: t });
+  }
+
+  /** 삽질할 때 튀는 것. 발굴 이펙트에 따라 다르다. */
+  spawnDig(x: number, y: number, stage: number, effect: string): void {
+    const add = (n: number, colors: string[], shape: Shape, speed: number, gravity: number) => {
+      for (let i = 0; i < n; i++) {
+        const a = Math.PI * (1.1 + Math.random() * 0.8);
+        const sp = speed * (0.6 + Math.random() * 0.8);
+        this.particles.push({
+          x,
+          y,
+          vx: Math.cos(a) * sp,
+          vy: Math.sin(a) * sp,
+          life: 0,
+          max: 0.4 + Math.random() * 0.35,
+          color: colors[i % colors.length],
+          shape,
+          gravity,
+        });
+      }
+    };
+    // 흙은 언제나 조금 튄다
+    add(8, [...COVER_COLORS.slice(0, 3), SOIL_COLORS[Math.min(stage, 3)][0]], 'dot', 55, 160);
+    if (effect === 'effect.sparkle') add(7, ['#FFE08A', '#FFFFFF', '#FFF6C8'], 'star', 45, 40);
+    if (effect === 'effect.heart') add(6, ['#FF7FB0', '#FF9EC4', '#E8508A'], 'heart', 40, 20);
+    if (effect === 'effect.bubble') add(7, ['#C8EEFF', '#7FD4FF', '#FFFFFF'], 'ring', 35, -30);
   }
 
   /** 누수를 찾으면 물이 솟는다 */
@@ -98,6 +143,8 @@ export class FieldRenderer {
         life: 0,
         max: 0.6 + Math.random() * 0.6,
         color: i % 3 === 0 ? '#E8F8FF' : '#4FB0E0',
+        shape: 'dot',
+        gravity: 160,
       });
     }
   }
@@ -109,12 +156,14 @@ export class FieldRenderer {
     const { width: W, height: H, buf } = this;
     const stages = s.field.stages;
     const revealed = s.revealed;
+    const therm = s.thermal;
     const ended = st.endAt !== null;
     const last = s.digs[s.digs.length - 1];
     const ox = last ? last.x : W / 2;
     const oy = last ? last.y : H / 2;
     const revealR = ended ? (t - (st.endAt as number)) * st.revealSpeed : -1;
     const revealR2 = revealR * revealR;
+    const tn = this.thermal.length - 1;
 
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
@@ -132,12 +181,22 @@ export class FieldRenderer {
           if (dug && this.isRim(revealed, x, y)) {
             buf[i] = ended ? (((x + y) & 1) === 0 ? this.rimReveal : buf[i]) : this.rim;
           }
+        } else if (therm[i] > 0) {
+          // 열화상으로 본 자리: 5단계 색 사이를 디더링
+          const v = ((therm[i] - 1) / 254) * tn;
+          const lo = Math.floor(v);
+          const step = v - lo > BAYER[(x & 1) + ((y & 1) << 1)] ? 1 : 0;
+          buf[i] = this.thermal[Math.min(tn, lo + step)];
         } else {
           buf[i] = this.cover[this.coverCache[i]];
         }
       }
     }
     this.ctx.putImageData(this.img, 0, 0);
+
+    // 청음기 자국
+    for (const l of s.listens) this.drawListenMark(l.x, l.y, l.level, s.cfg.listenerRadius);
+    this.drawPings(t);
 
     // 찾은 누수
     const frame = FOUNTAIN[Math.floor(t * 4) % 2];
@@ -155,7 +214,8 @@ export class FieldRenderer {
       });
     }
 
-    if (st.mole) this.drawMole(st.mole, t);
+    this.drawSwings(t, st.look.shovel);
+    if (st.mole) this.drawMoleShow(st.mole, t, st.look.costume);
     this.drawParticles(dt);
   }
 
@@ -175,7 +235,54 @@ export class FieldRenderer {
     drawSprite(this.ctx, sp, x - Math.floor(w / 2), y - Math.floor(h / 2));
   }
 
-  private drawMole(m: MoleShow, t: number): void {
+  /** 청음기를 쓴 자리: 범위 점선 원 + 가운데 소리 표시(호 개수 = 세기) */
+  private drawListenMark(x: number, y: number, level: number, r: number): void {
+    const c = LISTENER_COLORS[level];
+    dottedRing(this.ctx, x, y, r, c, 3);
+    const ctx = this.ctx;
+    // 스피커
+    ctx.fillStyle = '#1A110B';
+    ctx.fillRect(x - 4, y - 3, 5, 7);
+    ctx.fillStyle = c;
+    ctx.fillRect(x - 3, y - 1, 2, 3);
+    ctx.fillRect(x - 1, y - 2, 1, 5);
+    if (level === 0) {
+      // 조용함: X
+      px(ctx, x + 2, y - 1, c);
+      px(ctx, x + 4, y - 1, c);
+      px(ctx, x + 3, y, c);
+      px(ctx, x + 2, y + 1, c);
+      px(ctx, x + 4, y + 1, c);
+    }
+    for (let k = 1; k <= level; k++) {
+      const rx = 1 + k * 2;
+      for (let dy = -k; dy <= k; dy++) px(ctx, x + rx - (Math.abs(dy) === k ? 1 : 0), y + dy, c);
+    }
+  }
+
+  private drawPings(t: number): void {
+    this.pings = this.pings.filter((p) => {
+      const e = t - p.start;
+      if (e > 1.2) return false;
+      for (let k = 0; k < 3; k++) {
+        const rr = ((e * 1.6 + k / 3) % 1) * p.r;
+        if (rr > 1) dottedRing(this.ctx, p.x, p.y, rr, LISTENER_COLORS[p.level], 4);
+      }
+      return true;
+    });
+  }
+
+  private drawSwings(t: number, skin: string): void {
+    this.swings = this.swings.filter((s) => {
+      const e = t - s.start;
+      if (e > 0.35) return false;
+      const drop = Math.min(1, e / 0.12);
+      drawShovel(this.ctx, s.x - 3, s.y - 16 + drop * 6, skin);
+      return true;
+    });
+  }
+
+  private drawMoleShow(m: MoleShow, t: number, costume: string): void {
     const e = t - m.start;
     if (e < 0 || e > m.duration) return;
     const { w, h } = spriteSize(MOLE);
@@ -183,44 +290,54 @@ export class FieldRenderer {
     const up = Math.min(1, e / 0.18) * Math.min(1, (m.duration - e) / 0.25);
     const bob = e > 0.18 ? Math.round(Math.sin(e * 6) * 0.6) : 0;
     const baseY = m.y + 3;
-    const top = baseY - Math.round(h * up) + bob;
+    const top = baseY - Math.round((h + 3) * up) + 3 + bob;
     this.ctx.save();
     this.ctx.beginPath();
     this.ctx.rect(0, 0, this.width, baseY);
     this.ctx.clip();
-    drawSprite(this.ctx, MOLE, m.x - Math.floor(w / 2), top);
+    drawMole(this.ctx, m.x - Math.floor(w / 2), top, costume);
     this.ctx.restore();
-    // 졸린 z
-    if (up >= 1 && Math.floor(e * 2) % 2 === 0) {
-      this.ctx.fillStyle = '#FFFFFF';
-      const zx = m.x + 6;
-      const zy = top - 3;
-      this.ctx.fillRect(zx, zy, 3, 1);
-      this.ctx.fillRect(zx + 1, zy + 1, 1, 1);
-      this.ctx.fillRect(zx, zy + 2, 3, 1);
-    }
   }
 
   private drawParticles(dt: number): void {
     const ctx = this.ctx;
     this.particles = this.particles.filter((p) => {
       p.life += dt;
-      p.vy += 160 * dt;
+      p.vy += p.gravity * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       if (p.life >= p.max) return false;
+      const x = Math.round(p.x);
+      const y = Math.round(p.y);
       ctx.fillStyle = p.color;
-      ctx.fillRect(Math.round(p.x), Math.round(p.y), 1, 1);
+      if (p.shape === 'dot') {
+        ctx.fillRect(x, y, 1, 1);
+      } else if (p.shape === 'star') {
+        ctx.fillRect(x, y - 1, 1, 3);
+        ctx.fillRect(x - 1, y, 3, 1);
+      } else if (p.shape === 'heart') {
+        ctx.fillRect(x - 1, y - 1, 1, 1);
+        ctx.fillRect(x + 1, y - 1, 1, 1);
+        ctx.fillRect(x - 1, y, 3, 1);
+        ctx.fillRect(x, y + 1, 1, 1);
+      } else {
+        ctx.fillRect(x, y - 1, 1, 1);
+        ctx.fillRect(x - 1, y, 1, 1);
+        ctx.fillRect(x + 1, y, 1, 1);
+        ctx.fillRect(x, y + 1, 1, 1);
+      }
       return true;
     });
   }
 }
 
 /** HUD용 작은 두더지 그림 */
-export function drawMoleIcon(canvas: HTMLCanvasElement): void {
+export function drawMoleIcon(canvas: HTMLCanvasElement, costume = 'costume.none'): void {
   const { w, h } = spriteSize(MOLE);
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = w + 2;
+  canvas.height = h + 3;
   const ctx = canvas.getContext('2d');
-  if (ctx) drawSprite(ctx, MOLE, 0, 0);
+  if (!ctx) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawMole(ctx, 1, 3, costume);
 }
