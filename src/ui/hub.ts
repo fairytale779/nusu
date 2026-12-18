@@ -13,6 +13,8 @@ import {
   setMoleCostume,
   type BuyCheck,
 } from '../core/economy';
+import { buyOffice, checkDispatch, collectDispatch, startDispatch } from '../core/dispatch';
+import { homeMoles } from '../core/idle';
 import { checkHire, collectIdle, hireMole, hirePrice, idleFill, idlePending, idleRate, workingMoles } from '../core/idle';
 import { listOffers, type Offer } from '../core/offers';
 import type { SaveData } from '../core/save';
@@ -178,6 +180,7 @@ export class Hub {
             moles: workingMoles(s),
             costumes: Array.from({ length: workingMoles(s) }, (_, i) => moleCostumeOf(s, i)),
             hasCoins: idlePending(s, Date.now()) > 0,
+            office: s.office,
           },
           (now - t0) / 1000,
         );
@@ -219,6 +222,66 @@ export class Hub {
     }
     // 마감된 의뢰가 있으면 목록을 새로 (새 의뢰가 들어온다)
     if (expired && this.tab === 'offers') this.render();
+  }
+
+  private renderDispatch(): HTMLElement | string {
+    const s = this.api.save;
+    if (!s.office) return '';
+    const now = Date.now();
+    const O = TEXT.office;
+    return h(
+      'div',
+      {},
+      h('div', { class: 'section-title' }, `${O.dispatch} · ${O.free(homeMoles(s))}`),
+      ...GAME.dispatch.jobs.map((j) => {
+        const d = s.dispatches.find((x) => x.job === j.id);
+        let side: HTMLElement;
+        if (d && d.endsAt <= now) {
+          side = h(
+            'button',
+            {
+              class: 'mini-btn',
+              onclick: () => {
+                const got = collectDispatch(s, j.id, Date.now());
+                if (got) toast(O.collected(got));
+                this.changed();
+              },
+            },
+            O.collect,
+          );
+        } else if (d) {
+          side = h('span', { class: 'time' }, '');
+          this.timers.push({ el: side, at: d.endsAt });
+        } else {
+          const ok = checkDispatch(s, j.id).ok;
+          side = h(
+            'button',
+            {
+              class: 'mini-btn',
+              disabled: !ok,
+              onclick: () => {
+                if (startDispatch(s, j.id, Date.now())) {
+                  toast(O.sent);
+                  this.changed();
+                }
+              },
+            },
+            ok ? O.send : O.needMoles,
+          );
+        }
+        return h(
+          'div',
+          { class: 'card' },
+          h(
+            'div',
+            { class: 'grow' },
+            h('div', { class: 'name' }, O.jobs[j.id] ?? j.id, d && d.endsAt > now ? h('span', { class: 'tag' }, O.working) : ''),
+            h('div', { class: 'desc' }, O.jobMeta(j.moles, j.minutes)),
+          ),
+          h('div', { class: 'side' }, coinPrice(j.reward), h('div', {}, side)),
+        );
+      }),
+    );
   }
 
   private renderIdle(): HTMLElement {
@@ -275,6 +338,7 @@ export class Hub {
         h('div', { class: 'home-frame' }, this.homeCanvas),
       ),
       this.renderIdle(),
+      this.renderDispatch(),
       h('div', { class: 'section-title' }, TEXT.home.offers),
       ...offers.map((o) => {
         const p = o.params;
@@ -351,6 +415,33 @@ export class Hub {
             }
           }),
         ),
+      ),
+      h('div', { class: 'section-title' }, TEXT.office.title),
+      h(
+        'div',
+        { class: 'card' },
+        h(
+          'div',
+          { class: 'grow' },
+          h('div', { class: 'name' }, s.office ? TEXT.office.owned : TEXT.office.buy),
+          h('div', { class: 'desc' }, TEXT.office.buyDesc),
+        ),
+        s.office
+          ? h('button', { class: 'mini-btn ghost', disabled: true }, TEXT.buttons.owned)
+          : h(
+              'button',
+              {
+                class: 'mini-btn',
+                disabled: s.coins < GAME.office.price,
+                onclick: () => {
+                  if (buyOffice(s)) {
+                    toast(TEXT.office.owned);
+                    this.changed();
+                  }
+                },
+              },
+              coinPrice(GAME.office.price),
+            ),
       ),
       h('div', { class: 'section-title' }, TEXT.shop.moles),
       this.hireCard(),

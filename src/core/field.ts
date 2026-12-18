@@ -1,4 +1,4 @@
-import type { FeatureId, PlacementParams, PropParams, SoilParams, VillaParams } from '../config/game';
+import type { BathParams, FeatureId, PlacementParams, PropParams, ShopParams, SoilParams, VillaParams } from '../config/game';
 import { mulberry32 } from './rng';
 
 export interface Point {
@@ -15,7 +15,7 @@ export interface Field {
   /** 픽셀마다 흙 단계 (0~maxStage). index = y * width + x */
   stages: Uint8Array;
   /** 빌라처럼 특별한 현장의 지형. 마당이면 null */
-  site: VillaSite | null;
+  site: Site | null;
   /** 마당에 놓인 것들. 없으면 null */
   yard: YardSite | null;
 }
@@ -43,6 +43,43 @@ export interface YardSite {
   catRadius: number;
 }
 
+export type Site = VillaSite | BathSite | ShopSite;
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** 목욕탕: 타일 바닥 전체, 보일러실, 배수구. 온수관이라 누수가 뜨겁다 */
+export interface BathSite {
+  kind: 'bath';
+  boiler: Rect;
+  drains: Point[];
+  /** 1 = 팔 수 없음 (보일러실) */
+  blocked: Uint8Array;
+  /** 1 = 타일 */
+  paved: Uint8Array;
+  pavedDigCost: number;
+}
+
+/** 상가: 위쪽 가게, 인도, 아스팔트 도로, 주차된 차. 큰 관에서 가게마다 관이 갈라진다 */
+export interface ShopSite {
+  kind: 'shops';
+  buildingHeight: number;
+  sidewalkBottom: number;
+  /** 가게 문 x 좌표 */
+  doors: number[];
+  /** 관들 (꺾은선 여러 개) */
+  pipes: Point[][];
+  cars: Rect[];
+  blocked: Uint8Array;
+  /** 1 = 아스팔트 */
+  paved: Uint8Array;
+  pavedDigCost: number;
+}
+
 export interface VillaSite {
   kind: 'villa';
   buildingHeight: number;
@@ -66,6 +103,10 @@ export interface FieldSpec {
   placement: PlacementParams;
   /** 있으면 빌라 현장 */
   villa?: VillaParams;
+  /** 있으면 목욕탕 현장 */
+  bath?: BathParams;
+  /** 있으면 상가 현장 */
+  shops?: ShopParams;
   /** 있으면 마당 물건 */
   house?: { features: Partial<Record<FeatureId, number>>; props: PropParams };
 }
@@ -182,7 +223,13 @@ export function placeSources(
 }
 
 export function generateField(seed: number, spec: FieldSpec): Field {
-  const villa = spec.villa ? placeVilla(seed, spec, spec.villa) : null;
+  const villa = spec.villa
+    ? placeVilla(seed, spec, spec.villa)
+    : spec.bath
+      ? placeBath(seed, spec, spec.bath)
+      : spec.shops
+        ? placeShops(seed, spec, spec.shops)
+        : null;
   const { leaks, rains } = villa ?? placeSources(seed, spec);
   const { width, height } = spec;
   const stages = new Uint8Array(width * height);
@@ -396,4 +443,136 @@ export function placeYard(
   }
 
   return { props, cats, blocked, costly, costlyDigCost: pp.bedDigCost, catRadius: pp.catRadius };
+}
+
+type SiteSpec = Pick<FieldSpec, 'width' | 'height' | 'leaks' | 'rains' | 'placement'>;
+
+export function placeBath(seed: number, spec: SiteSpec, b: BathParams): { leaks: Point[]; rains: Point[]; site: BathSite } {
+  const rng = mulberry32((seed ^ 0x1b873593) >>> 0);
+  const { width: W, height: H } = spec;
+  const int = (a: number, c: number) => Math.floor(a + rng() * (c - a + 1));
+  const left = rng() < 0.5;
+  const boiler = { x: left ? 0 : W - b.boilerW, y: 0, w: b.boilerW, h: b.boilerH };
+  const blocked = new Uint8Array(W * H);
+  const paved = new Uint8Array(W * H);
+  const drains: Point[] = [];
+  for (let i = 0; i < b.drains; i++) {
+    for (let t = 0; t < 200; t++) {
+      const d = { x: int(b.margin, W - 1 - b.margin), y: int(boiler.h + b.margin, H - 1 - b.margin) };
+      if (farEnough(d, drains, 30)) {
+        drains.push(d);
+        break;
+      }
+    }
+  }
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (x >= boiler.x && x < boiler.x + boiler.w && y < boiler.y + boiler.h) blocked[i] = 1;
+      else if (!drains.some((d) => Math.hypot(d.x - x, d.y - y) <= b.drainRadius)) paved[i] = 1;
+    }
+  const inBoilerGap = (p: Point) =>
+    p.x > boiler.x - b.leakFromBoiler && p.x < boiler.x + boiler.w + b.leakFromBoiler && p.y < boiler.h + b.leakFromBoiler;
+  const pl = spec.placement;
+  const leaks: Point[] = [];
+  for (let i = 0; i < spec.leaks; i++) {
+    for (let t = 0; t < pl.maxTries; t++) {
+      const p = { x: int(b.margin, W - 1 - b.margin), y: int(b.margin, H - 1 - pl.leakMarginBottom) };
+      if (!inBoilerGap(p) && farEnough(p, leaks, pl.leakMinDist)) {
+        leaks.push(p);
+        break;
+      }
+    }
+  }
+  // 청소하다 뿌린 물웅덩이 (빗물처럼 솟지 않는다)
+  const rains: Point[] = [];
+  for (let i = 0; i < spec.rains; i++) {
+    for (let t = 0; t < pl.maxTries; t++) {
+      const p = { x: int(pl.rainMargin, W - 1 - pl.rainMargin), y: int(boiler.h + pl.rainMargin, H - 1 - pl.rainMargin) };
+      if (farEnough(p, leaks, pl.rainMinDist) && farEnough(p, rains, pl.rainMinDist)) {
+        rains.push(p);
+        break;
+      }
+    }
+  }
+  return { leaks, rains, site: { kind: 'bath', boiler, drains, blocked, paved, pavedDigCost: b.tileDigCost } };
+}
+
+export function placeShops(seed: number, spec: SiteSpec, sp: ShopParams): { leaks: Point[]; rains: Point[]; site: ShopSite } {
+  const rng = mulberry32((seed ^ 0x85ebca6b) >>> 0);
+  const { width: W, height: H } = spec;
+  const int = (a: number, c: number) => Math.floor(a + rng() * (c - a + 1));
+  const shopW = Math.floor(W / sp.shopCount);
+  const doors = Array.from({ length: sp.shopCount }, (_, i) => i * shopW + int(8, shopW - 8));
+  const mainY = int(sp.mainMinY, sp.mainMaxY);
+  const fromLeft = rng() < 0.5;
+  const pipes: Point[][] = [
+    [
+      { x: fromLeft ? 0 : W - 1, y: mainY },
+      { x: fromLeft ? W - 1 : 0, y: mainY },
+    ],
+    ...doors.map((dx) => [
+      { x: dx, y: mainY },
+      { x: dx, y: sp.buildingHeight },
+    ]),
+  ];
+  // 관 위 점들 (누수 후보)
+  const along = pipes
+    .flatMap((pp) => polylinePoints(pp))
+    .filter((p) => p.y >= sp.buildingHeight + sp.leakMarginTop && p.y <= H - 1 - sp.leakMarginBottom);
+  const leaks: Point[] = [];
+  for (let i = 0; i < spec.leaks; i++) {
+    const p = along[Math.floor(rng() * along.length)];
+    if (p && farEnough(p, leaks, spec.placement.leakMinDist)) leaks.push({ ...p });
+  }
+  const blocked = new Uint8Array(W * H);
+  const paved = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (y < sp.buildingHeight) blocked[i] = 1;
+      else if (y >= sp.sidewalkBottom) paved[i] = 1;
+    }
+  // 주차된 차: 도로 위, 누수를 덮지 않게
+  const cars: Rect[] = [];
+  for (let c = 0; c < sp.cars; c++) {
+    for (let t = 0; t < 300; t++) {
+      const r = { x: int(4, W - sp.car.w - 4), y: int(sp.sidewalkBottom + 4, H - sp.car.h - 4), w: sp.car.w, h: sp.car.h };
+      const near = (p: Point) =>
+        Math.hypot(Math.max(r.x - p.x, 0, p.x - (r.x + r.w)), Math.max(r.y - p.y, 0, p.y - (r.y + r.h))) < sp.sourceGap;
+      if (leaks.some(near)) continue;
+      if (cars.some((o) => !(r.x + r.w + 4 <= o.x || o.x + o.w + 4 <= r.x || r.y + r.h + 4 <= o.y || o.y + o.h + 4 <= r.y)))
+        continue;
+      cars.push(r);
+      for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) blocked[y * W + x] = 1;
+      break;
+    }
+  }
+  const pl = spec.placement;
+  const rains: Point[] = [];
+  for (let i = 0; i < spec.rains; i++) {
+    for (let t = 0; t < pl.maxTries; t++) {
+      const p = { x: int(pl.rainMargin, W - 1 - pl.rainMargin), y: int(sp.buildingHeight + pl.rainMargin, H - 1 - pl.rainMargin) };
+      if (blocked[p.y * W + p.x]) continue;
+      if (farEnough(p, leaks, pl.rainMinDist) && farEnough(p, rains, pl.rainMinDist)) {
+        rains.push(p);
+        break;
+      }
+    }
+  }
+  return {
+    leaks,
+    rains,
+    site: {
+      kind: 'shops',
+      buildingHeight: sp.buildingHeight,
+      sidewalkBottom: sp.sidewalkBottom,
+      doors,
+      pipes,
+      cars,
+      blocked,
+      paved,
+      pavedDigCost: sp.asphaltDigCost,
+    },
+  };
 }

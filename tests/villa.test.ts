@@ -16,7 +16,7 @@ describe('빌라 현장 (시드 1,000개)', () => {
       const f = s.field;
       const site = f.site;
       expect(site?.kind).toBe('villa');
-      if (!site) continue;
+      if (!site || site.kind !== 'villa') continue;
       expect(f.leaks).toHaveLength(1);
       const onPipe = polylinePoints(site.pipe);
       for (const l of f.leaks) {
@@ -42,7 +42,7 @@ describe('빌라 현장 (시드 1,000개)', () => {
   it('보도블록은 삽질 2번, 두더지는 공짜', () => {
     const s = createSession(99, 3, buildRunConfig(99, {}, { params: GAME.offers.villa, site: 'villa', moleJoined: true }));
     const site = s.field.site;
-    if (!site) throw new Error('no site');
+    if (!site || site.kind !== 'villa') throw new Error('no site');
     const x = site.entrance.x;
     const y = s.field.height - 4; // 입구 앞 길 아래쪽
     expect(site.paved[y * s.field.width + x]).toBe(1);

@@ -10,6 +10,7 @@ import {
   THERMAL_COLORS,
 } from '../config/palette';
 import type { CrewMole } from '../core/crew';
+import type { BathSite, ShopSite, Site, VillaSite } from '../core/field';
 import type { Session } from '../core/session';
 import { drawMole, drawShovel } from './art';
 import { drawCat, drawLaundry, drawProp } from './props';
@@ -87,6 +88,9 @@ export class FieldRenderer {
   private cover = COVER_COLORS.map(pack);
   private thermal = THERMAL_COLORS.map(pack);
   private wall = WALL_COLORS.map(pack);
+  private tileC = ['#E8F2F4', '#9FB8C0', '#D8EAEE'].map(pack);
+  private asphaltC = ['#55524E', '#4A4744', '#6E6A64'].map(pack);
+  private boilerC = ['#7D7468', '#6A6258'].map(pack);
   private bed = ['#5A3A22', '#4F8A3A', '#3E7030', '#FF7FB0', '#FFE08A'].map(pack);
   private pavedC = PAVED_COLORS.map(pack);
   private rim = pack(RIM_COLOR);
@@ -187,12 +191,13 @@ export class FieldRenderer {
     const tn = this.thermal.length - 1;
     const site = s.field.site;
     const yard = s.field.yard;
+    const hotLeak = site?.kind === 'bath';
 
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         const i = y * W + x;
         if (site?.blocked[i]) {
-          buf[i] = this.wallPixel(x, y);
+          buf[i] = site.kind === 'bath' ? this.boilerPixel(x, y) : this.wallPixel(x, y);
           continue;
         }
         const dug = revealed[i] === 1;
@@ -213,8 +218,12 @@ export class FieldRenderer {
           const v = ((therm[i] - 1) / 254) * tn;
           const lo = Math.floor(v);
           const step = v - lo > BAYER[(x & 1) + ((y & 1) << 1)] ? 1 : 0;
-          buf[i] = this.thermal[Math.min(tn, lo + step)];
+          const ti = Math.min(tn, lo + step);
+          // 목욕탕은 온수관: 가까울수록 빨갛다
+          buf[i] = this.thermal[hotLeak ? tn - ti : ti];
         } else if (site?.paved[i]) {
+          buf[i] = site.kind === 'bath' ? this.tilePixel(x, y) : site.kind === 'shops' ? this.asphaltPixel(x, y) : this.pavedPixel(x, y);
+        } else if (site?.kind === 'shops') {
           buf[i] = this.pavedPixel(x, y);
         } else if (yard?.costly[i]) {
           buf[i] = this.bedPixel(x, y);
@@ -225,7 +234,7 @@ export class FieldRenderer {
     }
     this.ctx.putImageData(this.img, 0, 0);
 
-    if (site) this.drawVillaProps(site, ended || st.xray);
+    if (site) this.drawSiteProps(site, ended || st.xray, t);
     if (yard) {
       for (const pr of yard.props) drawProp(this.ctx, pr, revealed, W);
       drawLaundry(this.ctx, yard.props, t);
@@ -343,6 +352,99 @@ export class FieldRenderer {
     }
   }
 
+  private tilePixel(x: number, y: number): number {
+    if (x % 8 === 0 || y % 8 === 0) return this.tileC[1];
+    return (x + y) % 16 < 8 ? this.tileC[0] : this.tileC[2];
+  }
+
+  private asphaltPixel(x: number, y: number): number {
+    const v = (x * 31 + y * 17) % 23;
+    return v === 0 ? this.asphaltC[2] : v < 3 ? this.asphaltC[1] : this.asphaltC[0];
+  }
+
+  private boilerPixel(x: number, y: number): number {
+    return (x + y) % 6 === 0 ? this.boilerC[1] : this.boilerC[0];
+  }
+
+  private drawSiteProps(site: Site, showPipe: boolean, t: number): void {
+    if (site.kind === 'villa') this.drawVillaProps(site, showPipe);
+    else if (site.kind === 'bath') this.drawBathProps(site, t);
+    else this.drawShopProps(site, showPipe);
+  }
+
+  private drawBathProps(site: BathSite, t: number): void {
+    const ctx = this.ctx;
+    const b = site.boiler;
+    // 보일러실 테두리, 문, 보일러 통, 김
+    rect(ctx, b.x, b.y + b.h, b.w, 1, '#1A110B');
+    rect(ctx, b.x === 0 ? b.x + b.w : b.x - 1, b.y, 1, b.h + 1, '#1A110B');
+    box(ctx, b.x + 6, b.y + 6, 12, 18, '#C8402E', '#1A110B');
+    rect(ctx, b.x + 8, b.y + 9, 8, 2, '#FFE08A');
+    box(ctx, b.x + 24, b.y + 12, 10, b.h - 12, '#8E867A', '#1A110B');
+    const puff = Math.floor(t * 2) % 3;
+    for (let k = 0; k < 3; k++) px(ctx, b.x + 12 + ((k + puff) % 2), b.y + 4 - k, '#FFFFFF');
+    // 배수구
+    for (const d of site.drains) {
+      box(ctx, d.x - 3, d.y - 3, 7, 7, '#B8B0A4', '#5A5048');
+      for (let k = -2; k <= 2; k += 2) rect(ctx, d.x + k, d.y - 2, 1, 5, '#5A5048');
+    }
+  }
+
+  private drawShopProps(site: ShopSite, showPipe: boolean): void {
+    const ctx = this.ctx;
+    const H = site.buildingHeight;
+    const n = site.doors.length;
+    const w = Math.floor(this.width / n);
+    const signs = ['#E0483E', '#4FB0E0', '#6FBF73', '#E0A92A'];
+    for (let i = 0; i < n; i++) {
+      const x0 = i * w;
+      rect(ctx, x0, 0, w, H, i % 2 ? '#E8D6B4' : '#D9C5A0');
+      rect(ctx, x0, 0, 1, H, '#1A110B');
+      // 간판과 차양
+      box(ctx, x0 + 3, 3, w - 6, 7, signs[i % signs.length], '#1A110B');
+      rect(ctx, x0 + 6, 5, w - 12, 1, '#FFFFFF');
+      for (let k = 0; k < w; k += 4) rect(ctx, x0 + k, 12, 2, 3, signs[i % signs.length]);
+      rect(ctx, x0, 15, w, 1, '#1A110B');
+      // 유리창
+      box(ctx, x0 + 3, 17, 12, 10, '#BFE6FF', '#1A110B');
+      px(ctx, x0 + 5, 19, '#FFFFFF');
+      // 문
+      const dx = site.doors[i];
+      box(ctx, dx - 4, H - 13, 9, 13, '#8A5A3A', '#1A110B');
+      px(ctx, dx + 2, H - 7, '#FFE08A');
+    }
+    rect(ctx, 0, H - 1, this.width, 1, '#5A4636');
+    // 인도 끝 연석
+    rect(ctx, 0, site.sidewalkBottom - 1, this.width, 1, '#8E867A');
+    // 차선
+    for (let x = 4; x < this.width; x += 16) rect(ctx, x, site.sidewalkBottom + 40, 8, 1, '#E8DCC0');
+    if (showPipe) {
+      for (const pp of site.pipes) {
+        for (let i = 0; i < pp.length - 1; i++) {
+          const a = pp[i];
+          const b = pp[i + 1];
+          const len = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+          for (let k = 0; k <= len; k += 2) {
+            px(ctx, Math.round(a.x + ((b.x - a.x) * k) / len), Math.round(a.y + ((b.y - a.y) * k) / len), PIPE_COLOR);
+          }
+        }
+      }
+    }
+    // 주차된 차
+    const carColors = ['#4F7EC0', '#E8E8E0', '#C8402E'];
+    site.cars.forEach((c, i) => {
+      const col = carColors[i % carColors.length];
+      box(ctx, c.x, c.y + 2, c.w, c.h - 4, col, '#1A110B');
+      box(ctx, c.x + 6, c.y, c.w - 12, c.h, col, '#1A110B');
+      rect(ctx, c.x + 8, c.y + 2, c.w - 16, 3, '#BFE6FF');
+      rect(ctx, c.x + 8, c.y + c.h - 5, c.w - 16, 3, '#BFE6FF');
+      rect(ctx, c.x + 2, c.y + 1, 3, 2, '#1A110B');
+      rect(ctx, c.x + c.w - 5, c.y + 1, 3, 2, '#1A110B');
+      rect(ctx, c.x + 2, c.y + c.h - 3, 3, 2, '#1A110B');
+      rect(ctx, c.x + c.w - 5, c.y + c.h - 3, 3, 2, '#1A110B');
+    });
+  }
+
   private wallPixel(x: number, y: number): number {
     if (y < 4) return this.wall[2];
     const row = Math.floor((y - 4) / 5);
@@ -357,7 +459,7 @@ export class FieldRenderer {
   }
 
   /** 빌라: 창문, 입구, 계량기. 끝나면 수도관도 보여 준다 */
-  private drawVillaProps(site: NonNullable<Session['field']['site']>, showPipe: boolean): void {
+  private drawVillaProps(site: VillaSite, showPipe: boolean): void {
     const ctx = this.ctx;
     const H = site.buildingHeight;
     for (let x = 8; x < this.width - 8; x += 26) {

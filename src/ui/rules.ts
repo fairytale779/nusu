@@ -55,7 +55,7 @@ function sampleField(): Field {
   return sample;
 }
 
-export function buildRules(opts: { tools: boolean; villa?: boolean }): HTMLElement {
+export function buildRules(opts: { tools: boolean; villa?: boolean; big?: boolean }): HTMLElement {
   const R = TEXT.rules;
   const f = sampleField();
   return h(
@@ -83,5 +83,7 @@ export function buildRules(opts: { tools: boolean; villa?: boolean }): HTMLEleme
     ...(opts.tools ? R.tools.map(([n, d]) => h('div', { class: 'tool-row' }, h('b', {}, n), d)) : []),
     opts.villa && h('h3', {}, R.villaTitle),
     opts.villa && h('p', {}, R.villa),
+    opts.big && h('h3', {}, R.bigTitle),
+    opts.big && h('p', {}, R.big),
   );
 }

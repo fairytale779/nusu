@@ -37,6 +37,9 @@ export interface SaveData {
   board: BoardOffer[];
   /** 두더지마다 입은 의상. 0번은 대장 (cosmetics.equipped.costume과 같다) */
   moleCostumes: string[];
+  office: boolean;
+  /** 파견 중인 일 */
+  dispatches: { job: string; moles: number; endsAt: number; reward: number }[];
 }
 
 export const SAVE_KEY = 'mole-leak-save-v1';
@@ -63,6 +66,8 @@ export function newSave(): SaveData {
     idleSince: 0,
     board: [],
     moleCostumes: [],
+    office: false,
+    dispatches: [],
   };
 }
 

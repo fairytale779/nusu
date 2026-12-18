@@ -9,14 +9,24 @@ export function workingMoles(save: SaveData): number {
   return save.moleJoined ? Math.max(1, save.moles) : 0;
 }
 
+/** 파견 나간 두더지 수 */
+export function busyMoles(save: SaveData): number {
+  return save.dispatches.reduce((a, d) => a + d.moles, 0);
+}
+
+/** 집에 있는 두더지 수 (동네 일, 현장에 같이 가는 두더지) */
+export function homeMoles(save: SaveData): number {
+  return Math.max(0, workingMoles(save) - busyMoles(save));
+}
+
 /** 한 시간 수입 */
 export function idleRate(save: SaveData): number {
-  return workingMoles(save) * GAME.idle.perMolePerHour;
+  return homeMoles(save) * GAME.idle.perMolePerHour;
 }
 
 /** 지금까지 쌓인 코인 (상한 있음) */
 export function idlePending(save: SaveData, now: number): number {
-  const n = workingMoles(save);
+  const n = homeMoles(save);
   if (n === 0 || !save.idleSince) return 0;
   const hours = Math.min(Math.max(0, now - save.idleSince) / HOUR, GAME.idle.capHours);
   return Math.floor(hours * idleRate(save));

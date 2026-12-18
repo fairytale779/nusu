@@ -231,12 +231,14 @@ const DEFAULT_PAINT: Record<VehicleId, [string, string]> = {
   cart: ['#B07A48', '#7A5230'],
   bike: ['#D8423A', '#9E2C26'],
   truck: ['#8FB07A', '#5F7E4D'],
+  bigTruck: ['#F2F2EC', '#B8B8B0'],
 };
 
 export const VEHICLE_SIZE: Record<VehicleId, { w: number; h: number }> = {
   cart: { w: 32, h: 20 },
   bike: { w: 34, h: 22 },
   truck: { w: 52, h: 30 },
+  bigTruck: { w: 62, h: 34 },
 };
 
 interface Panel {
@@ -340,6 +342,32 @@ export function drawVehicle(
     // 앞 바구니
     box(ctx, x + 24, y + 4, 8, 5, '#C9A060', K);
     rect(ctx, x + 25, y + 6, 6, 1, '#9A7A40');
+  } else if (id === 'bigTruck') {
+    // 새 트럭: 탑차 + 운전석, 옆면에 큰 장식 칸
+    rect(ctx, x + 1, y + 26, 60, 2, '#333333');
+    box(ctx, x + 1, y + 2, 40, 25, light, K);
+    rect(ctx, x + 2, y + 23, 38, 3, dark);
+    rect(ctx, x + 2, y + 3, 38, 1, '#FFFFFF');
+    // 옆면 띠와 물방울 마크
+    rect(ctx, x + 2, y + 18, 38, 2, '#4FB0E0');
+    drawDeco(ctx, { x: x + 4, y: y + 6, w: 34, h: 10 }, deco);
+    if (deco === 'deco.none') {
+      px(ctx, x + 21, y + 8, '#4FB0E0');
+      rect(ctx, x + 20, y + 9, 3, 2, '#4FB0E0');
+      rect(ctx, x + 19, y + 11, 5, 3, '#4FB0E0');
+      rect(ctx, x + 20, y + 14, 3, 1, '#4FB0E0');
+    }
+    box(ctx, x + 40, y + 9, 20, 18, light, K);
+    rect(ctx, x + 41, y + 23, 18, 3, dark);
+    box(ctx, x + 47, y + 11, 11, 7, '#BFE6FF', K);
+    px(ctx, x + 49, y + 13, '#FFFFFF');
+    rect(ctx, x + 58, y + 22, 3, 3, K);
+    rect(ctx, x + 58, y + 19, 2, 2, '#FFE08A');
+    // 지붕 경광등
+    rect(ctx, x + 48, y + 7, 6, 2, '#E0483E');
+    wheel(ctx, x + 12, y + 29, 4.8);
+    wheel(ctx, x + 30, y + 29, 4.8);
+    wheel(ctx, x + 51, y + 29, 4.8);
   } else {
     // 트럭: 짐칸 + 운전석
     rect(ctx, x + 1, y + 22, 50, 2, '#333333');

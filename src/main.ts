@@ -1,11 +1,11 @@
 import './style.css';
 import { GAME } from './config/game';
-import { applyResult } from './core/economy';
+import { applyResult, hasVehicle } from './core/economy';
 import { listOffers, type Offer } from './core/offers';
 import { randomSeed } from './core/rng';
 import { buildRunConfig, type Overrides } from './core/runConfig';
 import { loadSave, newSave, writeSave, type SaveData } from './core/save';
-import { startIdleClock, workingMoles } from './core/idle';
+import { homeMoles, startIdleClock, workingMoles } from './core/idle';
 import { pickTarget, spawnCrew, stepCrew, type CrewMole } from './core/crew';
 import {
   createSession,
@@ -14,6 +14,7 @@ import {
   listen,
   probe,
   traceGas,
+  continueWithExtraDigs,
   scanThermal,
   type DigOutcome,
   type Session,
@@ -73,7 +74,7 @@ const lookFull = (): LookFull => ({
 // ---------- 규칙 ----------
 
 function showRules(onClose?: () => void): void {
-  const body = buildRules({ tools: save.equipment.length > 0 || save.moleJoined, villa: save.vehicle === 'truck' });
+  const body = buildRules({ tools: save.equipment.length > 0 || save.moleJoined, villa: hasVehicle(save, 'truck'), big: hasVehicle(save, 'bigTruck') });
   body.append(
     h(
       'div',
@@ -181,7 +182,7 @@ function startGame(o: Offer): void {
   });
   session = createSession(missionIndex, seed, cfg);
   crew = cfg.moleWithYou
-    ? spawnCrew(session, Array.from({ length: workingMoles(save) }, (_, i) => moleCostume(i)), Math.random)
+    ? spawnCrew(session, Array.from({ length: Math.max(1, homeMoles(save)) }, (_, i) => moleCostume(i)), Math.random)
     : [];
   tool = 'shovel';
   endAt = null;
@@ -257,7 +258,8 @@ function onTap(clientX: number, clientY: number): void {
   if (tool === 'thermal') {
     const cold = scanThermal(s, p.x, p.y);
     if (cold === null) return;
-    hud.setMessage(TEXT.tools.thermalResult(cold), cold > 0.35 ? "good" : "normal");
+    const hot = s.field.site?.kind === 'bath';
+    hud.setMessage(hot ? TEXT.tools.thermalHot(cold) : TEXT.tools.thermalResult(cold), cold > 0.35 ? 'good' : 'normal');
     tool = 'shovel';
     refreshTools();
     return;
@@ -297,7 +299,11 @@ function afterDig(out: Extract<DigOutcome, { kind: 'dug' }>): void {
   const total = s.field.leaks.length;
   let msg =
     out.newlyFound.length > 0 ? TEXT.found(foundCount(s), total) : stageMessage(out.stage, out.trend);
-  if (out.cost > 1) msg = `${s.field.site ? TEXT.villa.paved : TEXT.yard.costly} ${msg}`;
+  if (out.cost > 1) {
+    const k = s.field.site?.kind;
+    const why = k === 'bath' ? TEXT.villa.tile : k === 'shops' ? TEXT.villa.asphalt : k === 'villa' ? TEXT.villa.paved : TEXT.yard.costly;
+    msg = `${why} ${msg}`;
+  }
   if (out.sniff) {
     msg += ` ${TEXT.mole.sniff}`;
     hud.sniff();
@@ -335,7 +341,7 @@ function afterDig(out: Extract<DigOutcome, { kind: 'dug' }>): void {
     hud.setMessage(msg, tone);
   }
 
-  if (out.status !== 'playing') later(endDelay, () => finish(out.status === 'won'));
+  if (out.status !== 'playing') later(endDelay, () => endOrOfferAd(out.status === 'won'));
 }
 
 /** 두더지 한 마리가 현장에 합류: 그 몫만큼 팔 횟수가 늘고 돌아다니기 시작 */
@@ -368,6 +374,46 @@ function crewDig(m: CrewMole): void {
     hud.setMessage(TEXT.mole.crewWet(TEXT.stage[out.stage]), 'normal');
   }
   if (out.status !== 'playing') later(0.6, () => finish(out.status === 'won'));
+}
+
+/** 실패했으면 한 번은 광고 보고 이어 하기를 권한다 */
+function endOrOfferAd(won: boolean): void {
+  const s = session;
+  if (won || !s || s.adUsed) return finish(won);
+  const A = TEXT.ad;
+  const body = h(
+    'div',
+    {},
+    h('h2', {}, A.title),
+    h('p', {}, A.ask(GAME.ads.extraDigs)),
+    h(
+      'div',
+      { class: 'modal-actions' },
+      h('button', { class: 'btn', onclick: () => { closeModal(); finish(false); } }, A.giveUp),
+      h('button', { class: 'btn primary', onclick: () => playAd() }, A.watch),
+    ),
+  );
+  openModal(body, { dismissable: false });
+}
+
+/** 광고 자리: 실제 광고를 붙이기 전까지는 몇 초 기다리기만 한다 */
+function playAd(): void {
+  const A = TEXT.ad;
+  let left = GAME.ads.placeholderSeconds;
+  const label = h('p', { class: 'ad-box' }, A.playing(left));
+  openModal(h('div', {}, label), { dismissable: false });
+  const tick = window.setInterval(() => {
+    left--;
+    label.textContent = A.playing(Math.max(0, left));
+    if (left > 0) return;
+    clearInterval(tick);
+    closeModal();
+    const s = session;
+    if (!s || !continueWithExtraDigs(s, GAME.ads.extraDigs)) return;
+    updateCounts();
+    refreshTools();
+    hud.setMessage(A.done(GAME.ads.extraDigs), 'good');
+  }, 1000);
 }
 
 function finish(won: boolean): void {

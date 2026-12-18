@@ -29,6 +29,8 @@ export const TEXT = {
     hanok: { names: ['마당 넓은 한옥', '기와집'], intro: '장독대, 평상, 그리고 고양이 한 마리.' },
     farm: { names: ['주말농장', '배추밭 집'], intro: '텃밭이 두 개. 밭을 파면 삽질 2번!' },
     garden: { names: ['큰 정원 집', '정원사 할아버지 댁'], intro: '나무 둘, 꽃밭, 고양이 둘. 정신없어요!' },
+    bath: { names: ['동네 목욕탕', '행복탕', '온천 사우나'], intro: '타일 바닥은 삽질 2번! 온수관이라 누수가 뜨거워요. 열화상은 빨갈수록 가까워요. 바닥 물웅덩이는 청소한 물이에요.' },
+    shops: { names: ['시장 골목 상가', '먹자골목', '역 앞 상가'], intro: '큰 관이 도로 밑을 지나 가게마다 갈라져요. 아스팔트는 삽질 2번, 인도는 1번. 주차된 차는 못 파요.' },
     villa: { names: ['햇살빌라 화단', '행복빌라 주차장', '새싹빌라 입구'], intro: '수도관은 계량기에서 건물 입구로 가요. 관 어딘가가 샌대요. 보도블록은 삽질 2번!' },
   } as Record<string, { names: string[]; intro: string }>,
   features: {
@@ -65,6 +67,8 @@ export const TEXT = {
   villa: {
     blocked: '건물 벽이에요. 여긴 못 파요.',
     paved: '보도블록을 깨느라 삽질 2번!',
+    tile: '타일을 깨느라 삽질 2번!',
+    asphalt: '아스팔트를 깨느라 삽질 2번!',
     meter: '계량기',
   },
   offerIntro: {
@@ -156,6 +160,12 @@ export const TEXT = {
           ? '한쪽이 덜 뜨거워요. 노란 쪽이 더 가까워요.'
           : '전부 따뜻해요. 누수는 멀리 있어요.',
     usedUp: '이 장비는 다 썼어요.',
+    thermalHot: (hot: number) =>
+      hot > 0.75
+        ? '새빨간 곳이 있어요! 뜨거운 물이 가까워요.'
+        : hot > 0.35
+          ? '한쪽이 조금 더 따뜻해요. 빨간 쪽이 더 가까워요.'
+          : '전부 미지근해요. 누수는 멀리 있어요.',
   },
 
   result: {
@@ -211,6 +221,8 @@ export const TEXT = {
       ['열화상', '원 안의 온도. 파랄수록 누수에 가까워요. 빗물은 차갑지 않아요. 현장당 1번.'],
       ['두더지', '현장을 돌아다니며 알아서 작은 구멍을 파요. 한 마리당 2번 (최대 6번), 삽질은 안 써요. 젖은 흙 근처를 좋아하고, 누수 근처에선 킁킁거려요.'],
     ],
+    bigTitle: '목욕탕과 상가',
+    big: '목욕탕은 바닥 전체가 타일(삽질 2번)이고, 온수관이라 열화상에서 누수 쪽이 빨개요. 배수구 자리는 타일이 없어요. 상가는 도로 밑 큰 관에서 가게 문마다 관이 갈라져요. 아스팔트는 삽질 2번, 인도는 1번이에요.',
     villaTitle: '빌라 현장',
     villa: '위쪽 건물 벽은 못 파요. 수도관은 마당의 계량기에서 출발해 위로 올라가다 한 번 옆으로 꺾여 건물 입구로 들어가요. 누수는 그 관 위에 있어요. 입구 앞 보도블록은 깨는 데 삽질 2번이 들어요.',
     ok: '알겠어요',
@@ -236,6 +248,35 @@ export const TEXT = {
     collect: '받기',
     collected: (n: number) => `두더지들이 ${n}코인을 벌어 왔어요!`,
   },
+  ad: {
+    title: '삽질이 모자라요!',
+    ask: (n: number) => `광고를 보면 삽질 ${n}번을 더 할 수 있어요. 한 판에 한 번.`,
+    watch: '광고 보고 계속',
+    giveUp: '그만할래요',
+    playing: (sec: number) => `광고 자리 (준비 중) · ${sec}`,
+    done: (n: number) => `삽질 ${n}번 추가! 마저 찾아봐요.`,
+  },
+  office: {
+    title: '사무실',
+    buy: '사무실 열기',
+    buyDesc: '두더지 파견이 열려요. 다른 현장에 두더지를 보내 두면 시간이 지나 보수를 받아 와요.',
+    owned: '두더지 누수공사 사무실',
+    dispatch: '두더지 파견',
+    free: (n: number) => `집에 있는 두더지 ${n}마리 (대장은 남아요)`,
+    jobs: {
+      check: '옆 동네 수도 점검',
+      repair: '아파트 배관 수리',
+      contract: '구청 하수도 공사',
+    } as Record<string, string>,
+    jobMeta: (moles: number, minutes: number) => `두더지 ${moles}마리 · ${minutes >= 60 ? `${minutes / 60}시간` : `${minutes}분`}`,
+    send: '보내기',
+    sent: '두더지들이 출발했어요!',
+    working: '일하는 중',
+    collect: '받기',
+    collected: (n: number) => `파견 보수 ${n}코인!`,
+    needMoles: '두더지 부족',
+    needOffice: '사무실이 있어야 해요',
+  },
   shop: {
     moles: '두더지',
     hire: '두더지 고용',
@@ -254,6 +295,7 @@ export const TEXT = {
     cart: { name: '손수레', desc: '장비 1칸 · 동네 마당' },
     bike: { name: '중고 자전거', desc: '장비 2칸 · 넓은 마당 의뢰' },
     truck: { name: '낡은 소형 트럭', desc: '장비 3칸 · 빌라 의뢰' },
+    bigTruck: { name: '새 탑차 트럭', desc: '장비 4칸 · 목욕탕, 상가 의뢰' },
   } as Record<string, { name: string; desc: string }>,
 
   equipment: {

@@ -1,4 +1,4 @@
-import type { FeatureId, PlacementParams, PropParams, SoilParams, VillaParams } from '../config/game';
+import type { BathParams, FeatureId, PlacementParams, PropParams, ShopParams, SoilParams, VillaParams } from '../config/game';
 import { circleStats, forEachInCircle, leaksInRange, revealCircle } from './dig';
 import { generateField, type Field, type Point } from './field';
 import { listenerLevel, nearestLeakDist, thermalValue } from './tools';
@@ -35,6 +35,8 @@ export interface RunConfig {
   gasUses: number;
   /** 있으면 빌라 현장 */
   villa?: VillaParams;
+  bath?: BathParams;
+  shops?: ShopParams;
   /** 있으면 마당 물건 */
   house?: { features: Partial<Record<FeatureId, number>>; props: PropParams };
 }
@@ -88,6 +90,8 @@ export interface Session {
   status: Status;
   mole: { enabled: boolean; appeared: boolean; x: number; y: number };
   rand: () => number;
+  /** 광고로 삽질을 더 받았는지 (판당 1회) */
+  adUsed: boolean;
 }
 
 export type DigOutcome =
@@ -150,6 +154,7 @@ export function createSession(
     status: field.leaks.length === 0 ? 'won' : 'playing',
     mole: { enabled: cfg.moleEnabled, appeared: false, x: 0, y: 0 },
     rand,
+    adUsed: false,
   };
 }
 
@@ -353,4 +358,13 @@ function shooCat(s: Session, index: number, tx: number, ty: number): DigOutcome 
   }
   s.cats[index] = to;
   return { kind: 'cat', index, from, to };
+}
+
+/** 실패한 판을 삽질 몇 번 더 해서 이어간다 (판당 1회) */
+export function continueWithExtraDigs(s: Session, n: number): boolean {
+  if (s.status !== 'lost' || s.adUsed) return false;
+  s.adUsed = true;
+  s.digsLeft += n;
+  s.status = 'playing';
+  return true;
 }

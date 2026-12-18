@@ -17,6 +17,8 @@ export interface HomeLook {
   moles: number;
   /** 두더지마다 의상 (0번 = 대장) */
   costumes: string[];
+  /** 사무실이 있으면 동네에 간판 달린 건물이 보인다 */
+  office?: boolean;
   /** 벌어 온 코인이 쌓였는지 */
   hasCoins: boolean;
 }
@@ -40,7 +42,7 @@ function cloud(ctx: Ctx, x: number, y: number, w: number): void {
 }
 
 /** 멀리 보이는 동네 (천천히 흘러간다) */
-function town(ctx: Ctx, off: number): void {
+function town(ctx: Ctx, off: number, office = false): void {
   const span = 220;
   for (let i = -1; i < 3; i++) {
     const bx = Math.floor(i * span - (off % span));
@@ -53,7 +55,7 @@ function town(ctx: Ctx, off: number): void {
     const houses: [number, number, number, string][] = [
       [14, 14, 11, '#E8C9A0'],
       [40, 24, 16, '#D9B8D9'],
-      [92, 16, 12, '#F2D28A'],
+      [92, 16, 12, office ? '#8A5A3A' : '#F2D28A'],
       [130, 30, 22, '#C9D6E8'],
       [176, 12, 10, '#EFB8A8'],
     ];
@@ -64,6 +66,16 @@ function town(ctx: Ctx, off: number): void {
       for (let wy = 56 - hh + 3; wy < 53; wy += 5) {
         for (let wx = x0 + 2; wx < x0 + hw - 2; wx += 5) rect(ctx, wx, wy, 2, 2, '#7FA7C9');
       }
+    }
+    if (office) {
+      // 사무실 간판: 노란 판에 두더지 얼굴
+      const sx = bx + 88;
+      const sy = 56 - 12 - 9;
+      rect(ctx, sx - 1, sy - 1, 26, 8, '#1A110B');
+      rect(ctx, sx, sy, 24, 6, '#FFD23F');
+      rect(ctx, sx + 2, sy + 1, 4, 4, '#7A5A48');
+      px(ctx, sx + 3, sy + 3, '#F2A0A8');
+      for (let k = 0; k < 4; k++) rect(ctx, sx + 8 + k * 4, sy + 2, 3, 2, '#5A3A22');
     }
   }
 }
@@ -131,7 +143,7 @@ export function drawHome(ctx: Ctx, look: HomeLook, t: number): void {
   const c2 = HOME_W + 20 - ((t * 2 + 90) % (HOME_W + 40));
   cloud(ctx, Math.floor(c1), 14, 18);
   cloud(ctx, Math.floor(c2), 26, 13);
-  town(ctx, off * 0.25);
+  town(ctx, off * 0.25, !!look.office);
   grassAndRoad(ctx, off);
 
   const vs = VEHICLE_SIZE[look.vehicle];

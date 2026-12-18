@@ -118,7 +118,7 @@ describe('의뢰 목록', () => {
       applyResult(s, { won: true, digsLeft: 3, found: 1, base: 100, storyIndex: i });
     }
     const list = listOffers(s, 0);
-    expect(list.map((o) => o.kind).sort()).toEqual(['bigYard', 'villa', 'yard', 'yard', 'yard']);
+    expect(list.map((o) => o.kind).sort()).toEqual(['bath', 'bigYard', 'shops', 'villa', 'yard', 'yard', 'yard']);
     expect(list.find((o) => o.kind === 'bigYard')?.locked).toBe(true);
     const villa = list.find((o) => o.kind === 'villa');
     expect(villa?.locked).toBe(true);

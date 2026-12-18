@@ -991,3 +991,13 @@ button.card:active {
 .mole-pick canvas {
   image-rendering: pixelated;
 }
+
+/* 광고 자리 */
+.ad-box {
+  text-align: center;
+  padding: 40px 10px;
+  background: #2a1e16;
+  color: #ffe08a;
+  border: 3px dashed #c99c66;
+  font-size: 14px;
+}

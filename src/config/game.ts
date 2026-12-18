@@ -40,9 +40,10 @@ export interface MissionParams {
   digs: number;
 }
 
-export type VehicleId = 'cart' | 'bike' | 'truck';
+export type VehicleId = 'cart' | 'bike' | 'truck' | 'bigTruck';
 export type EquipmentId = 'probe' | 'listener' | 'thermal' | 'gas';
-export type OfferKind = 'yard' | 'bigYard' | 'villa';
+export type OfferKind = 'yard' | 'bigYard' | 'villa' | 'bath' | 'shops';
+export type SiteKind = 'villa' | 'bath' | 'shops';
 export type Urgency = 'urgent' | 'today' | 'relaxed';
 export type FeatureId = 'doghouse' | 'veg' | 'poles' | 'cats' | 'bench' | 'jars' | 'flowers' | 'tree';
 export interface HouseDef {
@@ -133,7 +134,9 @@ export const GAME = {
     /** 못 찾은 누수가 이 거리 안이면 코를 킁킁거린다 */
     sniffRadius: 12,
     /** 첫 두더지 이후, 마른 흙만 나온 삽질에서 새 두더지가 나올 확률 */
-    extraChance: 0.04,
+    extraChance: 0.015,
+    /** [제안] 두더지가 늘수록 더 드물게: 확률 = extraChance × extraDecay^(마리 수 - 1) */
+    extraDecay: 0.7,
   },
 
   /** 장비. 범위는 반지름(픽셀) */
@@ -187,11 +190,28 @@ export const GAME = {
     maxMoles: 8,
   },
 
+  /** PLAN 7: 실패 직후 광고 보고 삽질 3번 추가, 판당 1회. 지금은 광고 자리만 (실제 광고 연동 전) */
+  ads: { extraDigs: 3, placeholderSeconds: 3 },
+
+  /** [제안] 사무실: 사면 두더지 파견이 열린다 */
+  office: { price: 1500 },
+
+  /** [제안] 두더지 파견: 다른 현장에 두더지를 보내 두면 시간이 지나 보수를 받아 온다. 대장은 남는다 */
+  dispatch: {
+    jobs: [
+      { id: 'check', minutes: 15, moles: 1, reward: 30 },
+      { id: 'repair', minutes: 45, moles: 2, reward: 110 },
+      { id: 'contract', minutes: 120, moles: 3, reward: 380 },
+    ] as { id: string; minutes: number; moles: number; reward: number }[],
+  },
+
   /** 이동수단. 순서대로만 살 수 있다 */
   vehicles: [
     { id: 'cart', price: 0, slots: 1 },
     { id: 'bike', price: 250, slots: 2 },
     { id: 'truck', price: 700, slots: 3 },
+    /** [제안] PLAN 6.1의 4단계 */
+    { id: 'bigTruck', price: 2200, slots: 4 },
   ] as VehicleDef[],
 
   equipment: [
@@ -207,10 +227,14 @@ export const GAME = {
     bigYard: { leaks: 1, rains: 3, digs: 12, base: 110, needs: 'bike' },
     /** [제안] 빌라: 벽, 계량기→입구 수도관, 보도블록 */
     villa: { leaks: 1, rains: 1, digs: 12, base: 160, needs: 'truck' },
+    /** [제안] 목욕탕: 타일 바닥(삽질 2번), 보일러실, 온수관이라 누수가 뜨겁다 */
+    bath: { leaks: 1, rains: 2, digs: 14, base: 260, needs: 'bigTruck' },
+    /** [제안] 상가: 가게 셋, 인도와 아스팔트(삽질 2번), 주차된 차, 큰 관에서 가게마다 갈라지는 관 */
+    shops: { leaks: 1, rains: 1, digs: 14, base: 300, needs: 'bigTruck' },
   } as Record<OfferKind, OfferDef>,
   /** [제안] 의뢰 게시판: 동시에 뜨는 수, 마감 시간과 보수 배율 */
   board: {
-    counts: { yard: 3, bigYard: 1, villa: 1 } as Record<OfferKind, number>,
+    counts: { yard: 3, bigYard: 1, villa: 1, bath: 1, shops: 1 } as Record<OfferKind, number>,
     urgency: {
       urgent: { minutes: 20, mult: 1.8, digsDelta: -1, weight: 1 },
       today: { minutes: 90, mult: 1.3, digsDelta: 0, weight: 2 },
@@ -234,6 +258,8 @@ export const GAME = {
     farm: { kind: 'bigYard', features: { veg: 2 } },
     garden: { kind: 'bigYard', features: { tree: 2, flowers: 1, cats: 2 } },
     villa: { kind: 'villa', features: {} },
+    bath: { kind: 'bath', features: {} },
+    shops: { kind: 'shops', features: {} },
   } as Record<string, HouseDef>,
   /** 튜토리얼 의뢰의 집 (없으면 빈 마당) */
   storyHouses: [null, 'persimmon', null, 'jars'] as (string | null)[],
@@ -258,6 +284,38 @@ export const GAME = {
     /** 물건끼리 최소 간격 */
     propGap: 4,
     margin: 6,
+  },
+
+  /** [제안] 목욕탕 현장 */
+  bath: {
+    /** 보일러실 (팔 수 없음) */
+    boilerW: 40,
+    boilerH: 30,
+    /** 바닥 배수구 수 (배수구 자리는 타일이 없어 삽질 1번) */
+    drains: 3,
+    drainRadius: 4,
+    tileDigCost: 2,
+    /** 누수는 보일러실에서 이만큼 떨어진다 */
+    leakFromBoiler: 20,
+    margin: 14,
+  },
+
+  /** [제안] 상가 현장 */
+  shops: {
+    /** 위쪽 가게 건물 높이 (팔 수 없음) */
+    buildingHeight: 32,
+    shopCount: 3,
+    /** 인도 아래쪽 끝 (그 아래는 아스팔트) */
+    sidewalkBottom: 58,
+    asphaltDigCost: 2,
+    /** 큰 관이 지나는 높이 범위 */
+    mainMinY: 80,
+    mainMaxY: 150,
+    cars: 2,
+    car: { w: 26, h: 13 },
+    leakMarginTop: 8,
+    leakMarginBottom: 16,
+    sourceGap: 6,
   },
 
   /** [제안] 빌라 현장 규칙 */
@@ -299,3 +357,6 @@ export function missionParams(index: number): MissionParams {
 export type VillaParams = typeof GAME.villa;
 
 export type PropParams = typeof GAME.props;
+
+export type BathParams = typeof GAME.bath;
+export type ShopParams = typeof GAME.shops;

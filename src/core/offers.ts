@@ -1,4 +1,4 @@
-import { GAME, missionParams, type MissionParams, type OfferKind, type Urgency, type VehicleId } from '../config/game';
+import { GAME, missionParams, type MissionParams, type OfferKind, type SiteKind, type Urgency, type VehicleId } from '../config/game';
 import { hasVehicle } from './economy';
 import { mulberry32 } from './rng';
 import type { SaveData } from './save';
@@ -32,7 +32,7 @@ export interface Offer {
   /** 고유 규칙이 아직 없는 현장 */
   comingSoon: boolean;
   /** 특별한 현장 */
-  site: 'villa' | null;
+  site: SiteKind | null;
   urgency: Urgency | null;
   expiresAt: number | null;
 }
@@ -129,7 +129,7 @@ export function listOffers(save: SaveData, now: number = Date.now()): Offer[] {
       needs: GAME.offers[b.kind].needs,
       locked: !hasVehicle(save, GAME.offers[b.kind].needs),
       comingSoon: false,
-      site: b.kind === 'villa' ? ('villa' as const) : null,
+      site: b.kind === 'villa' || b.kind === 'bath' || b.kind === 'shops' ? b.kind : null,
       urgency: b.urgency,
       expiresAt: b.expiresAt,
     }))

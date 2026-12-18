@@ -10,7 +10,7 @@ const cfgFor = (house: string, extra: Parameters<typeof buildRunConfig>[2] = {})
   buildRunConfig(99, {}, { params: GAME.offers[GAME.houses[house].kind], house, ...extra });
 
 describe('마당 물건 (집마다 시드 200개)', () => {
-  const houses = Object.keys(GAME.houses).filter((k) => k !== 'villa');
+  const houses = Object.keys(GAME.houses).filter((k) => !['villa', 'bath', 'shops'].includes(k));
   for (const house of houses) {
     it(`${house}: 팔 수 없는 물건이 누수·빗물을 덮지 않는다`, () => {
       for (let seed = 1; seed <= 200; seed++) {
@@ -109,7 +109,7 @@ describe('의뢰 게시판', () => {
     const latest = Math.max(...s.board.map((o) => o.expiresAt));
     refreshBoard(s, latest + 1);
     expect(s.board.some((o) => first.includes(o.key))).toBe(false);
-    expect(s.board).toHaveLength(5);
+    expect(s.board).toHaveLength(Object.values(GAME.board.counts).reduce((a, b) => a + b, 0));
   });
 
   it('급한 의뢰는 보수가 크고 마감이 짧다', () => {

@@ -1,4 +1,4 @@
-import { GAME, missionParams, type EquipmentId, type MissionParams } from '../config/game';
+import { GAME, missionParams, type EquipmentId, type MissionParams , type SiteKind } from '../config/game';
 import type { RunConfig } from './session';
 
 /** 개발용 화면에서 덮어쓸 수 있는 값 */
@@ -20,7 +20,7 @@ export interface RunContext {
   /** 의뢰 목록에서 고른 의뢰의 난이도. 없으면 튜토리얼 표를 쓴다 */
   params?: MissionParams;
   /** 빌라 현장이면 'villa' */
-  site?: 'villa' | null;
+  site?: SiteKind | null;
   /** GAME.houses 키 */
   house?: string | null;
 }
@@ -50,7 +50,7 @@ export function buildRunConfig(
     moleDigs: moleDigsFor(Math.max(1, ctx.moles ?? 1)),
     moleDigRadius: GAME.mole.digRadius,
     moleSniffRadius: GAME.mole.sniffRadius,
-    extraMoleChance: GAME.mole.extraChance,
+    extraMoleChance: GAME.mole.extraChance * GAME.mole.extraDecay ** (Math.max(1, ctx.moles ?? 1) - 1),
     listenerUses: loadout.includes('listener') ? t.listener.usesPerSite : 0,
     listenerRadius: t.listener.radius,
     listenerBands: [...t.listener.bands],
@@ -62,6 +62,8 @@ export function buildRunConfig(
     gasArrow: t.gas.arrowLength,
     gasUses: loadout.includes('gas') ? t.gas.usesPerSite : 0,
     villa: ctx.site === 'villa' ? { ...GAME.villa } : undefined,
+    bath: ctx.site === 'bath' ? { ...GAME.bath } : undefined,
+    shops: ctx.site === 'shops' ? { ...GAME.shops } : undefined,
     house:
       ctx.house && GAME.houses[ctx.house] && ctx.site !== 'villa'
         ? { features: GAME.houses[ctx.house].features, props: GAME.props }
