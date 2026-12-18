@@ -1,4 +1,4 @@
-import type { PlacementParams, SoilParams, VillaParams } from '../config/game';
+import type { FeatureId, PlacementParams, PropParams, SoilParams, VillaParams } from '../config/game';
 import { mulberry32 } from './rng';
 
 export interface Point {
@@ -16,6 +16,31 @@ export interface Field {
   stages: Uint8Array;
   /** 빌라처럼 특별한 현장의 지형. 마당이면 null */
   site: VillaSite | null;
+  /** 마당에 놓인 것들. 없으면 null */
+  yard: YardSite | null;
+}
+
+export type PropKind = 'jars' | 'bench' | 'doghouse' | 'tree' | 'pole' | 'flowers' | 'veg';
+
+/** 마당 물건. 나무는 (x, y)가 줄기 중심, 나머지는 왼쪽 위 */
+export interface Prop {
+  kind: PropKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface YardSite {
+  props: Prop[];
+  /** 처음 고양이 자리 */
+  cats: Point[];
+  /** 1 = 팔 수 없음 */
+  blocked: Uint8Array;
+  /** 1 = 꽃밭·텃밭 (삽질 비용이 더 든다) */
+  costly: Uint8Array;
+  costlyDigCost: number;
+  catRadius: number;
 }
 
 export interface VillaSite {
@@ -41,6 +66,8 @@ export interface FieldSpec {
   placement: PlacementParams;
   /** 있으면 빌라 현장 */
   villa?: VillaParams;
+  /** 있으면 마당 물건 */
+  house?: { features: Partial<Record<FeatureId, number>>; props: PropParams };
 }
 
 /** 물길을 구불구불하게 만드는 흔들림 */
@@ -164,7 +191,8 @@ export function generateField(seed: number, spec: FieldSpec): Field {
       stages[y * width + x] = soilStage(x, y, leaks, rains, seed, spec.soil);
     }
   }
-  return { width, height, seed, leaks, rains, stages, site: villa?.site ?? null };
+  const yard = spec.house ? placeYard(seed, width, height, leaks, rains, spec.house.features, spec.house.props) : null;
+  return { width, height, seed, leaks, rains, stages, site: villa?.site ?? null, yard };
 }
 
 /** 꺾은선 위의 점들을 1픽셀 간격으로 */
@@ -264,4 +292,108 @@ export function placeVilla(
       pavedDigCost: v.pavedDigCost,
     },
   };
+}
+
+/**
+ * 마당 물건을 놓는다. 팔 수 없는 물건은 누수·빗물을 덮지 않는다.
+ * 꽃밭·텃밭은 누수 위에 있어도 된다 (삽질이 비쌀 뿐).
+ */
+export function placeYard(
+  seed: number,
+  W: number,
+  H: number,
+  leaks: Point[],
+  rains: Point[],
+  features: Partial<Record<FeatureId, number>>,
+  pp: PropParams,
+): YardSite {
+  const rng = mulberry32((seed ^ 0x2c1b3c6d) >>> 0);
+  const int = (a: number, b: number) => Math.floor(a + rng() * (b - a + 1));
+  const props: Prop[] = [];
+  const blocked = new Uint8Array(W * H);
+  const costly = new Uint8Array(W * H);
+  const sources = [...leaks, ...rains];
+
+  const rectDist = (p: Point, r: { x: number; y: number; w: number; h: number }) => {
+    const dx = Math.max(r.x - p.x, 0, p.x - (r.x + r.w - 1));
+    const dy = Math.max(r.y - p.y, 0, p.y - (r.y + r.h - 1));
+    return Math.hypot(dx, dy);
+  };
+  const boxOf = (p: Prop) =>
+    p.kind === 'tree' ? { x: p.x - p.w, y: p.y - p.w, w: p.w * 2 + 1, h: p.w * 2 + 1 } : p;
+  const overlaps = (r: { x: number; y: number; w: number; h: number }) =>
+    props.some((o) => {
+      const b = boxOf(o);
+      return !(
+        r.x + r.w + pp.propGap <= b.x ||
+        b.x + b.w + pp.propGap <= r.x ||
+        r.y + r.h + pp.propGap <= b.y ||
+        b.y + b.h + pp.propGap <= r.y
+      );
+    });
+
+  const tryPlace = (kind: PropKind, w: number, h: number, solid: boolean): Prop | null => {
+    for (let t = 0; t < 300; t++) {
+      const p: Prop =
+        kind === 'tree'
+          ? { kind, x: int(pp.margin + w, W - 1 - pp.margin - w), y: int(pp.margin + w, H - 1 - pp.margin - w), w, h: w }
+          : { kind, x: int(pp.margin, W - w - pp.margin), y: int(pp.margin, H - h - pp.margin), w, h };
+      const b = boxOf(p);
+      if (overlaps(b)) continue;
+      if (solid && sources.some((q) => rectDist(q, b) < pp.sourceGap)) continue;
+      props.push(p);
+      return p;
+    }
+    return null;
+  };
+
+  const n = (k: FeatureId) => features[k] ?? 0;
+  // 큰 것부터
+  for (let i = 0; i < n('veg'); i++) tryPlace('veg', pp.veg.w, pp.veg.h, false);
+  for (let i = 0; i < n('flowers'); i++) tryPlace('flowers', pp.flowers.w, pp.flowers.h, false);
+  for (let i = 0; i < n('bench'); i++) tryPlace('bench', pp.bench.w, pp.bench.h, true);
+  for (let i = 0; i < n('jars'); i++) tryPlace('jars', pp.jars.w, pp.jars.h, true);
+  for (let i = 0; i < n('doghouse'); i++) tryPlace('doghouse', pp.doghouse.w, pp.doghouse.h, true);
+  for (let i = 0; i < n('tree'); i++) tryPlace('tree', pp.treeTrunk, pp.treeTrunk, true);
+  for (let i = 0; i < n('poles'); i++) {
+    const a = tryPlace('pole', pp.pole.w, pp.pole.h, true);
+    if (a) {
+      const b: Prop = { kind: 'pole', x: Math.min(W - pp.margin - pp.pole.w, a.x + pp.pole.gap), y: a.y, w: pp.pole.w, h: pp.pole.h };
+      if (!overlaps(b) && !sources.some((q) => rectDist(q, b) < pp.sourceGap)) props.push(b);
+    }
+  }
+
+  for (const p of props) {
+    const solid = p.kind !== 'flowers' && p.kind !== 'veg';
+    if (p.kind === 'tree') {
+      for (let y = p.y - p.w; y <= p.y + p.w; y++)
+        for (let x = p.x - p.w; x <= p.x + p.w; x++)
+          if (x >= 0 && y >= 0 && x < W && y < H && Math.hypot(x - p.x, y - p.y) <= p.w) blocked[y * W + x] = 1;
+      continue;
+    }
+    for (let y = p.y; y < p.y + p.h; y++)
+      for (let x = p.x; x < p.x + p.w; x++) {
+        if (x < 0 || y < 0 || x >= W || y >= H) continue;
+        if (solid) blocked[y * W + x] = 1;
+        else costly[y * W + x] = 1;
+      }
+  }
+
+  // 고양이: 하나는 누수 위에 앉아 있을 수 있다
+  const cats: Point[] = [];
+  for (let i = 0; i < n('cats'); i++) {
+    if (i === 0 && leaks.length > 0 && rng() < pp.catOnLeakChance) {
+      cats.push({ ...leaks[0] });
+      continue;
+    }
+    for (let t = 0; t < 300; t++) {
+      const c = { x: int(pp.margin + 4, W - 5 - pp.margin), y: int(pp.margin + 4, H - 5 - pp.margin) };
+      if (blocked[c.y * W + c.x]) continue;
+      if (cats.some((o) => Math.hypot(o.x - c.x, o.y - c.y) < pp.catRadius * 4)) continue;
+      cats.push(c);
+      break;
+    }
+  }
+
+  return { props, cats, blocked, costly, costlyDigCost: pp.bedDigCost, catRadius: pp.catRadius };
 }

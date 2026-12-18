@@ -15,6 +15,8 @@ export interface HomeLook {
   shovel: string;
   /** 같이 다니는 두더지 수 (대장 포함). 0이면 아직 없음 */
   moles: number;
+  /** 두더지마다 의상 (0번 = 대장) */
+  costumes: string[];
   /** 벌어 온 코인이 쌓였는지 */
   hasCoins: boolean;
 }
@@ -159,7 +161,7 @@ export function drawHome(ctx: Ctx, look: HomeLook, t: number): void {
     const my = baseY - 10 - row * 9 - hop;
     if (look.hasCoins && i % 2 === 0) coinBag(ctx, mx + 3, my - 6);
     else drawShovel(ctx, mx + 9, my - 5, look.shovel);
-    drawHappyMole(ctx, mx, my, 'costume.none');
+    drawHappyMole(ctx, mx, my, look.costumes[i + 1] ?? 'costume.none');
   }
 
   vehicleFacingRight(ctx, look, vx, vy);

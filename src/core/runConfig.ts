@@ -21,6 +21,8 @@ export interface RunContext {
   params?: MissionParams;
   /** 빌라 현장이면 'villa' */
   site?: 'villa' | null;
+  /** GAME.houses 키 */
+  house?: string | null;
 }
 
 export function buildRunConfig(
@@ -46,6 +48,7 @@ export function buildRunConfig(
     moleForceOnDig: GAME.mole.forceOnDig,
     moleWithYou: joined,
     moleDigs: moleDigsFor(Math.max(1, ctx.moles ?? 1)),
+    moleDigRadius: GAME.mole.digRadius,
     moleSniffRadius: GAME.mole.sniffRadius,
     extraMoleChance: GAME.mole.extraChance,
     listenerUses: loadout.includes('listener') ? t.listener.usesPerSite : 0,
@@ -54,7 +57,15 @@ export function buildRunConfig(
     thermalUses: loadout.includes('thermal') ? t.thermal.usesPerSite : 0,
     thermalRadius: t.thermal.radius,
     thermalRange: t.thermal.range,
+    probeUses: loadout.includes('probe') ? t.probe.usesPerSite : 0,
+    probeRadius: t.probe.radius,
+    gasArrow: t.gas.arrowLength,
+    gasUses: loadout.includes('gas') ? t.gas.usesPerSite : 0,
     villa: ctx.site === 'villa' ? { ...GAME.villa } : undefined,
+    house:
+      ctx.house && GAME.houses[ctx.house] && ctx.site !== 'villa'
+        ? { features: GAME.houses[ctx.house].features, props: GAME.props }
+        : undefined,
   };
 }
 

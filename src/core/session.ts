@@ -1,6 +1,6 @@
-import type { PlacementParams, SoilParams, VillaParams } from '../config/game';
+import type { FeatureId, PlacementParams, PropParams, SoilParams, VillaParams } from '../config/game';
 import { circleStats, forEachInCircle, leaksInRange, revealCircle } from './dig';
-import { generateField, type Field } from './field';
+import { generateField, type Field, type Point } from './field';
 import { listenerLevel, nearestLeakDist, thermalValue } from './tools';
 
 /** 한 판에 필요한 숫자 전부 (config + 장비 + 개발용 덮어쓰기를 합친 값) */
@@ -20,6 +20,7 @@ export interface RunConfig {
   /** 이미 합류한 두더지가 따라왔는지 (능력, 킁킁, 새 두더지) */
   moleWithYou: boolean;
   moleDigs: number;
+  moleDigRadius: number;
   moleSniffRadius: number;
   extraMoleChance: number;
   listenerUses: number;
@@ -28,12 +29,18 @@ export interface RunConfig {
   thermalUses: number;
   thermalRadius: number;
   thermalRange: number;
+  probeUses: number;
+  probeRadius: number;
+  gasArrow: number;
+  gasUses: number;
   /** 있으면 빌라 현장 */
   villa?: VillaParams;
+  /** 있으면 마당 물건 */
+  house?: { features: Partial<Record<FeatureId, number>>; props: PropParams };
 }
 
 export type Status = 'playing' | 'won' | 'lost';
-export type ToolId = 'shovel' | 'listener' | 'thermal' | 'mole';
+export type ToolId = 'shovel' | 'probe' | 'listener' | 'thermal' | 'gas' | 'mole';
 
 export interface DigRecord {
   x: number;
@@ -45,6 +52,19 @@ export interface ListenRecord {
   x: number;
   y: number;
   level: number;
+}
+
+export interface ProbeRecord {
+  x: number;
+  y: number;
+  stage: number;
+}
+
+export interface GasRecord {
+  x: number;
+  y: number;
+  /** 0 = 오른쪽, 1 = 오른쪽 아래 … 7 = 오른쪽 위 (45도씩, 시계 방향) */
+  dir: number;
 }
 
 export interface Session {
@@ -59,7 +79,11 @@ export interface Session {
   digsUsed: number;
   digs: DigRecord[];
   listens: ListenRecord[];
-  uses: { listener: number; thermal: number; mole: number };
+  probes: ProbeRecord[];
+  gases: GasRecord[];
+  /** 지금 고양이 자리 (탭하면 옮긴다) */
+  cats: Point[];
+  uses: { listener: number; thermal: number; mole: number; probe: number; gas: number };
   lastStage: number | null;
   status: Status;
   mole: { enabled: boolean; appeared: boolean; x: number; y: number };
@@ -69,8 +93,10 @@ export interface Session {
 export type DigOutcome =
   | { kind: 'ignored' }
   | { kind: 'already' }
-  /** 건물 벽이라 팔 수 없음 */
+  /** 건물 벽, 장독대처럼 팔 수 없음 */
   | { kind: 'blocked' }
+  /** 고양이를 탭함: 고양이가 자리를 옮긴다 */
+  | { kind: 'cat'; index: number; from: Point; to: Point }
   | {
       kind: 'dug';
       x: number;
@@ -110,7 +136,12 @@ export function createSession(
     digsUsed: 0,
     digs: [],
     listens: [],
+    probes: [],
+    gases: [],
+    cats: field.yard ? field.yard.cats.map((c) => ({ ...c })) : [],
     uses: {
+      probe: cfg.probeUses,
+      gas: cfg.gasUses,
       listener: cfg.listenerUses,
       thermal: cfg.thermalUses,
       mole: cfg.moleWithYou ? cfg.moleDigs : 0,
@@ -140,11 +171,11 @@ export function dig(s: Session, rawX: number, rawY: number, byMole = false): Dig
   if (byMole && s.uses.mole <= 0) return { kind: 'ignored' };
   const { width, height } = s.field;
   const { x, y } = clampPoint(s, rawX, rawY);
-  const r = s.cfg.shovelRadius;
-  const site = s.field.site;
-  const ci = y * width + x;
-  if (site?.blocked[ci]) return { kind: 'blocked' };
-  const baseCost = site?.paved[ci] ? site.pavedDigCost : 1;
+  const r = byMole ? s.cfg.moleDigRadius : s.cfg.shovelRadius;
+  const terrain = terrainAt(s, x, y);
+  if (terrain === 'blocked') return { kind: 'blocked' };
+  if (typeof terrain === 'number') return shooCat(s, terrain, x, y);
+  const baseCost = costAt(s, x, y);
 
   const hits = leaksInRange(s.field.leaks, s.found, x, y, r);
   const stats = circleStats(s.revealed, s.field.stages, x, y, r, width, height);
@@ -243,4 +274,83 @@ export function scanThermal(s: Session, rawX: number, rawY: number): number | nu
   });
   s.uses.thermal--;
   return coldest;
+}
+
+/** 탐침봉: 아주 좁은 곳의 흙을 본다. 삽질 소모 없음, 누수를 찾은 걸로 치지 않는다. */
+export function probe(s: Session, rawX: number, rawY: number): ProbeRecord | null {
+  if (s.status !== 'playing' || s.uses.probe <= 0) return null;
+  const { x, y } = clampPoint(s, rawX, rawY);
+  const { width, height } = s.field;
+  const tr = terrainAt(s, x, y);
+  if (tr === 'blocked' || typeof tr === 'number') return null;
+  const stats = circleStats(s.revealed, s.field.stages, x, y, s.cfg.probeRadius, width, height);
+  revealCircle(s.revealed, x, y, s.cfg.probeRadius, width, height);
+  const rec = { x, y, stage: stats.maxStage };
+  s.uses.probe--;
+  s.probes.push(rec);
+  return rec;
+}
+
+/** 추적 가스: 가장 가까운 못 찾은 누수 쪽을 8방향으로. 빗물엔 가스가 없다. */
+export function traceGas(s: Session, rawX: number, rawY: number): GasRecord | null {
+  if (s.status !== 'playing' || s.uses.gas <= 0) return null;
+  const { x, y } = clampPoint(s, rawX, rawY);
+  let best = -1;
+  let bd = Infinity;
+  s.field.leaks.forEach((l, i) => {
+    const d = Math.hypot(l.x - x, l.y - y);
+    if (!s.found[i] && d < bd) {
+      bd = d;
+      best = i;
+    }
+  });
+  if (best < 0) return null;
+  const l = s.field.leaks[best];
+  const ang = Math.atan2(l.y - y, l.x - x);
+  const dir = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
+  const rec = { x, y, dir };
+  s.uses.gas--;
+  s.gases.push(rec);
+  return rec;
+}
+
+/** 그 자리가 어떤 땅인지: 'blocked' / 고양이 번호 / 'costly' / null */
+export function terrainAt(s: Session, x: number, y: number): 'blocked' | 'costly' | number | null {
+  const i = y * s.field.width + x;
+  const site = s.field.site;
+  const yard = s.field.yard;
+  if (site?.blocked[i] || yard?.blocked[i]) return 'blocked';
+  if (yard) {
+    const c = s.cats.findIndex((p) => Math.hypot(p.x - x, p.y - y) <= yard.catRadius);
+    if (c >= 0) return c;
+  }
+  if (site?.paved[i] || yard?.costly[i]) return 'costly';
+  return null;
+}
+
+/** 그 자리 삽질 비용 */
+export function costAt(s: Session, x: number, y: number): number {
+  const i = y * s.field.width + x;
+  if (s.field.site?.paved[i]) return s.field.site.pavedDigCost;
+  if (s.field.yard?.costly[i]) return s.field.yard.costlyDigCost;
+  return 1;
+}
+
+/** 고양이를 비키게 한다: 판 적 없고 막히지 않은 곳, 탭한 곳에서 떨어진 곳으로 */
+function shooCat(s: Session, index: number, tx: number, ty: number): DigOutcome {
+  const yard = s.field.yard;
+  const { width: W, height: H } = s.field;
+  const from = { ...s.cats[index] };
+  let to = from;
+  for (let t = 0; t < 400; t++) {
+    const c = { x: 8 + Math.floor(s.rand() * (W - 16)), y: 8 + Math.floor(s.rand() * (H - 16)) };
+    const i = c.y * W + c.x;
+    if (yard?.blocked[i] || s.field.site?.blocked[i] || s.revealed[i]) continue;
+    if (Math.hypot(c.x - tx, c.y - ty) < 40) continue;
+    if (s.cats.some((o, j) => j !== index && Math.hypot(o.x - c.x, o.y - c.y) < 16)) continue;
+    to = c;
+    break;
+  }
+  s.cats[index] = to;
+  return { kind: 'cat', index, from, to };
 }

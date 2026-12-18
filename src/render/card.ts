@@ -10,6 +10,8 @@ export interface LookFull {
   deco: string;
   costume: string;
   moles: number;
+  /** 두더지마다 의상 (0번 = 대장). 없으면 대장만 꾸밈 */
+  costumes?: string[];
 }
 
 /** 하늘 + 마당 + 이동수단 + 그 앞에 선 두더지 */
@@ -47,7 +49,7 @@ export function drawGarage(ctx: Ctx, w: number, h: number, look: LookFull, t = 0
   const hop = Math.floor(t * 3) % 2;
   drawHappyMole(ctx, vx - 12, ground - 2 - hop, look.costume);
   for (let i = 1; i < Math.min(look.moles, 4); i++) {
-    drawHappyMole(ctx, vx + vs.w - 4 + (i - 1) * 9, ground + 2 + (i % 2), 'costume.none');
+    drawHappyMole(ctx, vx + vs.w - 4 + (i - 1) * 9, ground + 2 + (i % 2), look.costumes?.[i] ?? 'costume.none');
   }
 }
 

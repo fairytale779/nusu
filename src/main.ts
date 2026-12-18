@@ -5,12 +5,15 @@ import { listOffers, type Offer } from './core/offers';
 import { randomSeed } from './core/rng';
 import { buildRunConfig, type Overrides } from './core/runConfig';
 import { loadSave, newSave, writeSave, type SaveData } from './core/save';
-import { startIdleClock } from './core/idle';
+import { startIdleClock, workingMoles } from './core/idle';
+import { pickTarget, spawnCrew, stepCrew, type CrewMole } from './core/crew';
 import {
   createSession,
   dig,
   foundCount,
   listen,
+  probe,
+  traceGas,
   scanThermal,
   type DigOutcome,
   type Session,
@@ -47,18 +50,24 @@ let tool: ToolId = 'shovel';
 let xray = false;
 let endAt: number | null = null;
 let moleShow: MoleShow | null = null;
+/** 현장을 돌아다니는 두더지들 */
+let crew: CrewMole[] = [];
+let lastFrame = 0;
 let pending: number[] = [];
 let lastReward = { total: 0 };
 
 const now = () => performance.now() / 1000;
 const later = (sec: number, fn: () => void) => pending.push(window.setTimeout(fn, sec * 1000));
 const look = () => save.cosmetics.equipped;
+/** i번째 두더지 의상. 0번은 대장 */
+const moleCostume = (i: number) => (i === 0 ? look().costume : save.moleCostumes[i] ?? 'costume.none');
 const lookFull = (): LookFull => ({
   vehicle: save.vehicle,
   paint: look().paint,
   deco: look().deco,
   costume: save.moleJoined ? look().costume : 'costume.none',
   moles: save.moleJoined ? Math.max(1, save.moles) : 0,
+  costumes: Array.from({ length: workingMoles(save) }, (_, i) => moleCostume(i)),
 });
 
 // ---------- 규칙 ----------
@@ -134,9 +143,10 @@ function chooseOffer(o: Offer): void {
 
 function toolButtons(s: Session): ToolButton[] {
   const list: ToolButton[] = [{ id: 'shovel', count: null }];
+  if (s.cfg.probeUses > 0) list.push({ id: 'probe', count: s.uses.probe });
   if (s.cfg.listenerUses > 0) list.push({ id: 'listener', count: s.uses.listener });
   if (s.cfg.thermalUses > 0) list.push({ id: 'thermal', count: s.uses.thermal });
-  if (s.cfg.moleWithYou) list.push({ id: 'mole', count: s.uses.mole });
+  if (s.cfg.gasUses > 0) list.push({ id: 'gas', count: s.uses.gas });
   return list;
 }
 
@@ -151,7 +161,8 @@ function pickTool(id: ToolId): void {
   refreshTools();
   if (id === 'listener') hud.setMessage(TEXT.tools.pickListener);
   if (id === 'thermal') hud.setMessage(TEXT.tools.pickThermal);
-  if (id === 'mole') hud.setMessage(TEXT.tools.pickMole);
+  if (id === 'probe') hud.setMessage(TEXT.tools.pickProbe);
+  if (id === 'gas') hud.setMessage(TEXT.tools.pickGas);
 }
 
 function startGame(o: Offer): void {
@@ -166,8 +177,12 @@ function startGame(o: Offer): void {
     loadout: save.loadout,
     params: o.params,
     site: o.site,
+    house: o.house,
   });
   session = createSession(missionIndex, seed, cfg);
+  crew = cfg.moleWithYou
+    ? spawnCrew(session, Array.from({ length: workingMoles(save) }, (_, i) => moleCostume(i)), Math.random)
+    : [];
   tool = 'shovel';
   endAt = null;
   moleShow = null;
@@ -219,6 +234,26 @@ function onTap(clientX: number, clientY: number): void {
     refreshTools();
     return;
   }
+  if (tool === 'probe') {
+    const r = probe(s, p.x, p.y);
+    if (!r) {
+      hud.setMessage(TEXT.yard.blocked, 'warn');
+      return;
+    }
+    hud.setMessage(TEXT.tools.probeResult(TEXT.stage[r.stage]), r.stage >= 3 ? 'good' : 'normal');
+    renderer.spawnDig(r.x, r.y, r.stage, 'effect.dirt');
+    tool = 'shovel';
+    refreshTools();
+    return;
+  }
+  if (tool === 'gas') {
+    const r = traceGas(s, p.x, p.y);
+    if (!r) return;
+    hud.setMessage(TEXT.tools.gasResult(TEXT.tools.dirs[r.dir]), 'good');
+    tool = 'shovel';
+    refreshTools();
+    return;
+  }
   if (tool === 'thermal') {
     const cold = scanThermal(s, p.x, p.y);
     if (cold === null) return;
@@ -228,25 +263,23 @@ function onTap(clientX: number, clientY: number): void {
     return;
   }
 
-  const byMole = tool === 'mole';
-  const out = dig(s, p.x, p.y, byMole);
+  const out = dig(s, p.x, p.y);
   if (out.kind === 'ignored') return;
   if (out.kind === 'blocked') {
-    hud.setMessage(TEXT.villa.blocked, 'warn');
+    hud.setMessage(s.field.site ? TEXT.villa.blocked : TEXT.yard.blocked, 'warn');
+    return;
+  }
+  if (out.kind === 'cat') {
+    hud.setMessage(TEXT.yard.cat, 'normal');
+    hud.showBubble(TEXT.yard.catBubble, out.to.x, out.to.y - 8);
+    later(1, () => hud.hideBubble());
     return;
   }
   if (out.kind === 'already') {
     hud.setMessage(TEXT.already, 'warn');
     return;
   }
-  if (byMole) {
-    tool = 'shovel';
-    moleShow = { x: out.x, y: out.y, start: now(), duration: 1.3 };
-    hud.showBubble(TEXT.mole.digBubble, out.x, out.y - 10);
-    later(1.3, () => hud.hideBubble());
-  } else {
-    renderer.swing(out.x, out.y, now());
-  }
+  renderer.swing(out.x, out.y, now());
   afterDig(out);
 }
 
@@ -264,9 +297,7 @@ function afterDig(out: Extract<DigOutcome, { kind: 'dug' }>): void {
   const total = s.field.leaks.length;
   let msg =
     out.newlyFound.length > 0 ? TEXT.found(foundCount(s), total) : stageMessage(out.stage, out.trend);
-  if (out.byMole && out.newlyFound.length === 0) msg = `${TEXT.mole.dug} ${TEXT.stage[out.stage]}`;
-  if (out.byMole && s.uses.mole > 0 && s.status === 'playing') msg += ` ${TEXT.mole.digsLeft(s.uses.mole)}`;
-  if (out.cost > 1) msg = `${TEXT.villa.paved} ${msg}`;
+  if (out.cost > 1) msg = `${s.field.site ? TEXT.villa.paved : TEXT.yard.costly} ${msg}`;
   if (out.sniff) {
     msg += ` ${TEXT.mole.sniff}`;
     hud.sniff();
@@ -286,6 +317,7 @@ function afterDig(out: Extract<DigOutcome, { kind: 'dug' }>): void {
     later(dur, () => {
       hud.hideBubble();
       hud.showMoleBadge(true, look().costume);
+      addCrewMole(out.x, out.y);
       if (session?.status === 'playing') hud.setMessage(`${TEXT.mole.joined} ${msg}`, tone);
     });
     endDelay = dur;
@@ -293,10 +325,7 @@ function afterDig(out: Extract<DigOutcome, { kind: 'dug' }>): void {
     save.moles = Math.max(1, save.moles) + 1;
     persist();
     // 새 두더지도 이번 현장에서 바로 한 번 거든다
-    if (session && session.cfg.moleWithYou && session.uses.mole < GAME.mole.maxDigsPerSite) {
-      session.uses.mole++;
-      if (session.status === 'playing') refreshTools();
-    }
+    later(2, () => addCrewMole(out.x, out.y));
     moleShow = { x: out.x, y: out.y, start: now(), duration: 2 };
     hud.showBubble(TEXT.mole.extraBubble, out.x, out.y - 10);
     hud.setMessage(TEXT.mole.extra(save.moles), 'good');
@@ -307,6 +336,38 @@ function afterDig(out: Extract<DigOutcome, { kind: 'dug' }>): void {
   }
 
   if (out.status !== 'playing') later(endDelay, () => finish(out.status === 'won'));
+}
+
+/** 두더지 한 마리가 현장에 합류: 그 몫만큼 팔 횟수가 늘고 돌아다니기 시작 */
+function addCrewMole(x: number, y: number): void {
+  const s = session;
+  if (!s || s.status !== 'playing') return;
+  s.uses.mole = Math.min(GAME.mole.maxDigsPerSite, s.uses.mole + GAME.mole.digsPerSite);
+  if (crew.length >= GAME.mole.maxOnField) return;
+  const t = pickTarget(s, { x, y }, Math.random);
+  crew.push({ x, y, tx: t.x, ty: t.y, state: 'rest', timer: 0.3, face: 1, costume: moleCostume(crew.length) });
+}
+
+/** 돌아다니던 두더지가 알아서 판 자리 */
+function crewDig(m: CrewMole): void {
+  const s = session;
+  if (!s) return;
+  const out = dig(s, Math.round(m.x), Math.round(m.y), true);
+  if (out.kind !== 'dug') return;
+  renderer.spawnDig(out.x, out.y, out.stage, look().effect);
+  updateCounts();
+  if (out.newlyFound.length > 0) {
+    out.newlyFound.forEach((i) => renderer.spawnWater(s.field.leaks[i].x, s.field.leaks[i].y));
+    hud.setMessage(TEXT.mole.crewFound, 'good');
+    hud.showBubble(TEXT.mole.crewFoundBubble, out.x, out.y - 8);
+    later(1.5, () => hud.hideBubble());
+  } else if (out.sniff) {
+    hud.setMessage(TEXT.mole.crewSniff, 'good');
+    hud.sniff();
+  } else if (out.stage >= 2) {
+    hud.setMessage(TEXT.mole.crewWet(TEXT.stage[out.stage]), 'normal');
+  }
+  if (out.status !== 'playing') later(0.6, () => finish(out.status === 'won'));
 }
 
 function finish(won: boolean): void {
@@ -322,6 +383,7 @@ function finish(won: boolean): void {
     found,
     base: o.base,
     storyIndex: o.storyIndex,
+    key: o.storyIndex === null ? o.key : undefined,
   });
   lastReward = reward;
   persist();
@@ -407,6 +469,10 @@ window.addEventListener('resize', () => hud.fitField());
 window.visualViewport?.addEventListener('resize', () => hud.fitField());
 
 function frame(): void {
+  const tNow = now();
+  const dt = Math.min(0.1, Math.max(0, tNow - lastFrame));
+  lastFrame = tNow;
+  if (session && !screenGame.hidden && !isModalOpen()) stepCrew(session, crew, dt, Math.random, crewDig);
   if (session && !screenGame.hidden) {
     renderer.render(
       {
@@ -415,6 +481,7 @@ function frame(): void {
         endAt,
         revealSpeed: GAME.revealSpeed,
         mole: moleShow,
+        crew,
         look: { costume: look().costume, shovel: look().shovel, effect: look().effect },
       },
       now(),

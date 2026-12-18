@@ -18,15 +18,18 @@ import { createSession, dig, foundCount, listen, scanThermal } from '../src/core
 import { listenerLevel } from '../src/core/tools';
 
 describe('보수', () => {
-  it('성공: 기본 100 + 남은 삽질당 5', () => {
-    expect(missionReward(true, 6, 3).total).toBe(130);
+  it('성공: 기본 보수 + 남은 삽질당 보너스', () => {
+    const e = GAME.economy;
+    expect(missionReward(true, 6, 1).total).toBe(e.successBase + 6 * e.perDigLeft);
+    expect(missionReward(true, 6, 1, 90).total).toBe(90 + 6 * e.perDigLeft);
   });
-  it('실패: 찾은 누수당 20', () => {
-    expect(missionReward(false, 0, 2).total).toBe(40);
+  it('실패하면 거의 못 받는다', () => {
+    expect(missionReward(false, 0, 0).total).toBe(0);
   });
 });
 
-describe('M2 완료 기준: 새로 시작해서 의뢰 5~7건 안에 트럭을 산다', () => {
+// 처음엔 5~7건이었는데 '너무 쉽다'는 피드백으로 늘렸다
+describe('경제: 새로 시작해서 의뢰 9~16건쯤에 트럭을 산다', () => {
   // 자전거 → 청음기 → 트럭 순서로 산다고 보고, 매번 성공했을 때 남은 삽질을 바꿔 본다
   for (const digsLeft of [2, 4, 6, 8]) {
     it(`매번 삽질 ${digsLeft}번 남기고 성공`, () => {
@@ -38,20 +41,24 @@ describe('M2 완료 기준: 새로 시작해서 의뢰 5~7건 안에 트럭을 �
         () => buyVehicle(save, 'truck'),
       ];
       while (save.vehicle !== 'truck' && missions < 20) {
-        const offer = listOffers(save)[0];
+        // 보수가 가장 큰 열린 의뢰를 고른다
+        const offer = listOffers(save, 0)
+          .filter((o) => !o.locked)
+          .sort((a, b) => b.base - a.base)[0];
         applyResult(save, {
           won: true,
           digsLeft,
           found: offer.params.leaks,
           base: offer.base,
           storyIndex: offer.storyIndex,
+          key: offer.key,
         });
         missions++;
         while (wishlist.length && wishlist[0]()) wishlist.shift();
       }
       expect(save.vehicle).toBe('truck');
-      expect(missions).toBeGreaterThanOrEqual(5);
-      expect(missions).toBeLessThanOrEqual(7);
+      expect(missions).toBeGreaterThanOrEqual(9);
+      expect(missions).toBeLessThanOrEqual(16);
     });
   }
 });
@@ -59,11 +66,11 @@ describe('M2 완료 기준: 새로 시작해서 의뢰 5~7건 안에 트럭을 �
 describe('상점', () => {
   it('이동수단은 순서대로만', () => {
     const s = newSave();
-    s.coins = 1000;
+    s.coins = 2000;
     expect(checkVehicle(s, 'truck')).toEqual({ ok: false, reason: 'order' });
     expect(buyVehicle(s, 'bike')).toBe(true);
     expect(buyVehicle(s, 'truck')).toBe(true);
-    expect(s.coins).toBe(1000 - 150 - 350);
+    expect(s.coins).toBe(2000 - GAME.vehicles[1].price - GAME.vehicles[2].price);
     expect(slotsOf(s)).toBe(3);
   });
 
@@ -110,8 +117,8 @@ describe('의뢰 목록', () => {
       expect(s.storyIndex).toBe(i);
       applyResult(s, { won: true, digsLeft: 3, found: 1, base: 100, storyIndex: i });
     }
-    const list = listOffers(s);
-    expect(list.map((o) => o.kind)).toEqual(['yard', 'yard', 'bigYard', 'villa']);
+    const list = listOffers(s, 0);
+    expect(list.map((o) => o.kind).sort()).toEqual(['bigYard', 'villa', 'yard', 'yard', 'yard']);
     expect(list.find((o) => o.kind === 'bigYard')?.locked).toBe(true);
     const villa = list.find((o) => o.kind === 'villa');
     expect(villa?.locked).toBe(true);
@@ -205,8 +212,8 @@ describe('장비와 두더지 능력', () => {
   it('두더지가 여러 마리면 마리 수만큼, 최대치까지 파 준다', () => {
     const run = (moles: number) =>
       createSession(3, 9, buildRunConfig(3, {}, { moleJoined: true, moles })).uses.mole;
-    expect(run(1)).toBe(1);
-    expect(run(3)).toBe(3);
+    expect(run(1)).toBe(GAME.mole.digsPerSite);
+    expect(run(2)).toBe(2 * GAME.mole.digsPerSite);
     expect(run(20)).toBe(GAME.mole.maxDigsPerSite);
     const s = createSession(3, 9, buildRunConfig(3, {}, { moleJoined: true, moles: 3 }));
     const left = s.digsLeft;
@@ -214,7 +221,7 @@ describe('장비와 두더지 능력', () => {
     for (const [x, y] of [[20, 30], [80, 30], [140, 30], [80, 100]]) {
       if (dig(s, x, y, true).kind === 'dug') dug++;
     }
-    expect(dug).toBe(3);
+    expect(dug).toBe(Math.min(4, 3 * GAME.mole.digsPerSite));
     expect(s.digsLeft).toBe(left);
   });
 

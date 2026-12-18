@@ -1,5 +1,5 @@
 import type { ToolId } from '../core/session';
-import { drawListenerIcon, drawShovel, drawThermalIcon } from '../render/art';
+import { drawEquipmentIcon, drawShovel } from '../render/art';
 import { pixelCanvas } from '../render/pixel';
 import { drawMoleIcon } from '../render/scene';
 import { TEXT } from '../text/ko';
@@ -69,12 +69,12 @@ export class Hud {
     onPick: (id: ToolId) => void,
   ): void {
     this.tools.classList.toggle('many', list.length >= 4);
+    this.tools.classList.toggle('lots', list.length >= 5);
     this.tools.replaceChildren(
       ...list.map((t) => {
         let icon: HTMLCanvasElement;
         if (t.id === 'shovel') icon = pixelCanvas(7, 12, 2, (c) => drawShovel(c, 0, 0, look.shovel));
-        else if (t.id === 'listener') icon = pixelCanvas(9, 9, 2, (c) => drawListenerIcon(c, 0, 0));
-        else if (t.id === 'thermal') icon = pixelCanvas(9, 9, 2, (c) => drawThermalIcon(c, 0, 0));
+        else if (t.id !== 'mole') icon = pixelCanvas(9, 9, 2, (c) => drawEquipmentIcon(c, t.id));
         else icon = pixelCanvas(14, 13, 2, (c) => drawMoleIcon(c.canvas, look.costume));
         return h(
           'button',

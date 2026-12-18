@@ -2,7 +2,7 @@
 import type { EquipmentId } from '../config/game';
 import { setLoadout, slotsOf } from '../core/economy';
 import type { SaveData } from '../core/save';
-import { drawListenerIcon, drawThermalIcon } from '../render/art';
+import { drawEquipmentIcon } from '../render/art';
 import { drawGarage, makeShareCard, type CardText, type LookFull } from '../render/card';
 import { pixelCanvas } from '../render/pixel';
 import { TEXT } from '../text/ko';
@@ -10,7 +10,7 @@ import { h } from './dom';
 import { closeModal, openModal, toast } from './modal';
 
 const icon = (id: EquipmentId) =>
-  pixelCanvas(9, 9, 2, (c) => (id === 'listener' ? drawListenerIcon(c, 0, 0) : drawThermalIcon(c, 0, 0)));
+  pixelCanvas(9, 9, 2, (c) => drawEquipmentIcon(c, id));
 
 /** 장비 싣기 창. 출발을 누르면 onStart */
 export function openLoadout(save: SaveData, title: string, onChange: () => void, onStart: () => void): void {

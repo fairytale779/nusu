@@ -1,6 +1,7 @@
 import { COSMETICS } from '../config/cosmetics';
 import { GAME, type EquipmentId, type VehicleId } from '../config/game';
 import type { SaveData } from './save';
+import { removeFromBoard } from './offers';
 
 export interface Reward {
   total: number;
@@ -31,6 +32,8 @@ export interface MissionResult {
   base: number;
   /** 튜토리얼 의뢰였으면 그 번호 */
   storyIndex: number | null;
+  /** 게시판 의뢰였으면 그 키 */
+  key?: string;
 }
 
 /** 결과를 저장본에 반영하고 받은 보수를 돌려준다. */
@@ -43,7 +46,7 @@ export function applyResult(save: SaveData, r: MissionResult): Reward {
     save.stats.missions++;
     save.stats.bestDigsLeft = Math.max(save.stats.bestDigsLeft, r.digsLeft);
     if (r.storyIndex !== null && r.storyIndex === save.storyIndex) save.storyIndex++;
-    if (r.storyIndex === null) save.offerSeed++;
+    if (r.storyIndex === null && r.key) removeFromBoard(save, r.key);
   } else {
     save.stats.fails++;
   }
@@ -120,5 +123,23 @@ export function equipCosmetic(save: SaveData, id: string): boolean {
   const def = COSMETICS.find((c) => c.id === id);
   if (!def || !save.cosmetics.owned.includes(id)) return false;
   save.cosmetics.equipped[def.slot] = id;
+  return true;
+}
+
+/** i번째 두더지 의상. 0번은 대장 (cosmetics.equipped.costume) */
+export function moleCostumeOf(save: SaveData, i: number): string {
+  if (i === 0) return save.cosmetics.equipped.costume;
+  return save.moleCostumes[i] ?? 'costume.none';
+}
+
+/** i번째 두더지에게 가진 의상을 입힌다. 의상 하나를 여러 마리가 같이 입어도 된다. */
+export function setMoleCostume(save: SaveData, i: number, id: string): boolean {
+  const def = COSMETICS.find((c) => c.id === id);
+  if (!def || def.slot !== 'costume' || !save.cosmetics.owned.includes(id)) return false;
+  if (i === 0) save.cosmetics.equipped.costume = id;
+  else {
+    while (save.moleCostumes.length <= i) save.moleCostumes.push('costume.none');
+    save.moleCostumes[i] = id;
+  }
   return true;
 }

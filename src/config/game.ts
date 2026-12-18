@@ -41,8 +41,14 @@ export interface MissionParams {
 }
 
 export type VehicleId = 'cart' | 'bike' | 'truck';
-export type EquipmentId = 'listener' | 'thermal';
+export type EquipmentId = 'probe' | 'listener' | 'thermal' | 'gas';
 export type OfferKind = 'yard' | 'bigYard' | 'villa';
+export type Urgency = 'urgent' | 'today' | 'relaxed';
+export type FeatureId = 'doghouse' | 'veg' | 'poles' | 'cats' | 'bench' | 'jars' | 'flowers' | 'tree';
+export interface HouseDef {
+  kind: OfferKind;
+  features: Partial<Record<FeatureId, number>>;
+}
 
 export interface VehicleDef {
   id: VehicleId;
@@ -106,10 +112,24 @@ export const GAME = {
     forceOnDig: 3,
     /** 등장 연출 길이(초) */
     showSeconds: 2.6,
-    /** 능력: 두더지 한 마리가 현장당 몇 번 대신 파 주는지 (삽질 소모 없음) */
-    digsPerSite: 1,
+    /** 능력: 현장을 돌아다니며 알아서 작게 판다. 한 마리가 현장당 몇 번 (삽질 소모 없음) */
+    digsPerSite: 2,
     /** [제안] 두더지가 많아도 현장당 이 횟수까지만 */
-    maxDigsPerSite: 4,
+    maxDigsPerSite: 6,
+    /** 두더지 구멍 반지름 (삽보다 작다) */
+    digRadius: 4,
+    /** 걷는 속도 (픽셀/초) */
+    walkSpeed: 12,
+    /** 한 번 파는 데 걸리는 시간(초) */
+    digSeconds: 1.1,
+    /** 다 파고 잠깐 쉬는 시간(초) */
+    restSeconds: 0.8,
+    /** 현장에 들어가고 이만큼 지나서 일을 시작 */
+    startDelay: 1.5,
+    /** 다음 자리를 젖은 흙 근처로 고를 확률 */
+    wetBias: 0.5,
+    /** 현장에서 보이는 두더지 수 상한 */
+    maxOnField: 4,
     /** 못 찾은 누수가 이 거리 안이면 코를 킁킁거린다 */
     sniffRadius: 12,
     /** 첫 두더지 이후, 마른 흙만 나온 삽질에서 새 두더지가 나올 확률 */
@@ -130,55 +150,115 @@ export const GAME = {
       /** 이 거리에서 가장 따뜻하고(빨강), 0에서 가장 차갑다(파랑) */
       range: 70,
     },
+    /** [제안] 탐침봉: 쇠막대를 꽂아 아주 좁은 곳의 흙만 본다. 삽질 소모 없음, 누수는 못 찾는다 */
+    probe: {
+      radius: 3,
+      usesPerSite: 3,
+    },
+    /** [제안] 추적 가스 탐지기: 관에 넣은 가스가 새는 쪽을 8방향 화살표로. 거리는 몰라요 */
+    gas: {
+      usesPerSite: 1,
+      arrowLength: 14,
+    },
   },
 
   /** PLAN 6.2 초반 경제 */
   economy: {
-    successBase: 100,
-    perDigLeft: 5,
-    failPerLeak: 20,
+    /** 튜토리얼 의뢰 보수 */
+    successBase: 60,
+    perDigLeft: 3,
+    failPerLeak: 0,
   },
 
   /** [제안] 방치 수입: 두더지들이 동네 일을 하고 코인을 벌어 온다 */
   idle: {
     /** 두더지 한 마리가 한 시간에 버는 코인 */
-    perMolePerHour: 40,
+    perMolePerHour: 8,
     /** 이 시간만큼 쌓이면 더 안 쌓인다 (받으러 와야 함) */
-    capHours: 3,
+    capHours: 4,
     /** 받기 버튼이 켜지는 최소 코인 */
     minCollect: 1,
   },
 
   /** [제안] 두더지 고용. 값 = hireBase × hireGrowth^(지금 마리 수 - 1) */
   hire: {
-    hireBase: 120,
-    hireGrowth: 1.6,
+    hireBase: 250,
+    hireGrowth: 1.8,
     maxMoles: 8,
   },
 
   /** 이동수단. 순서대로만 살 수 있다 */
   vehicles: [
     { id: 'cart', price: 0, slots: 1 },
-    { id: 'bike', price: 150, slots: 2 },
-    { id: 'truck', price: 350, slots: 3 },
+    { id: 'bike', price: 250, slots: 2 },
+    { id: 'truck', price: 700, slots: 3 },
   ] as VehicleDef[],
 
   equipment: [
-    { id: 'listener', price: 200 },
+    { id: 'probe', price: 180 },
+    { id: 'listener', price: 250 },
     { id: 'thermal', price: 600 },
+    { id: 'gas', price: 900 },
   ] as EquipmentDef[],
 
   /** 튜토리얼 4건이 끝난 뒤 의뢰 목록에 뜨는 의뢰 종류 */
   offers: {
-    yard: { leaks: 1, rains: 2, digs: 12, base: 100, needs: 'cart' },
-    bigYard: { leaks: 1, rains: 3, digs: 12, base: 160, needs: 'bike' },
+    yard: { leaks: 1, rains: 2, digs: 12, base: 70, needs: 'cart' },
+    bigYard: { leaks: 1, rains: 3, digs: 12, base: 110, needs: 'bike' },
     /** [제안] 빌라: 벽, 계량기→입구 수도관, 보도블록 */
-    villa: { leaks: 1, rains: 1, digs: 12, base: 220, needs: 'truck' },
+    villa: { leaks: 1, rains: 1, digs: 12, base: 160, needs: 'truck' },
   } as Record<OfferKind, OfferDef>,
-  /** 목록에 동시에 뜨는 마당 의뢰 수 */
-  yardOffers: 2,
-  bigYardOffers: 1,
-  villaOffers: 1,
+  /** [제안] 의뢰 게시판: 동시에 뜨는 수, 마감 시간과 보수 배율 */
+  board: {
+    counts: { yard: 3, bigYard: 1, villa: 1 } as Record<OfferKind, number>,
+    urgency: {
+      urgent: { minutes: 20, mult: 1.8, digsDelta: -1, weight: 1 },
+      today: { minutes: 90, mult: 1.3, digsDelta: 0, weight: 2 },
+      relaxed: { minutes: 360, mult: 1.0, digsDelta: 1, weight: 2 },
+    } as Record<Urgency, { minutes: number; mult: number; digsDelta: number; weight: number }>,
+  },
+
+  /** [제안] 집마다 마당에 있는 것들. 팔 수 없는 것(장독대, 평상, 개집, 나무, 빨랫줄 기둥)과 밟으면 삽질 2번인 것(꽃밭, 텃밭), 탭하면 비키는 고양이 */
+  houses: {
+    alley: { kind: 'yard', features: {} },
+    dog: { kind: 'yard', features: { doghouse: 1 } },
+    veg: { kind: 'yard', features: { veg: 1 } },
+    laundry: { kind: 'yard', features: { poles: 1 } },
+    cats: { kind: 'yard', features: { cats: 4 } },
+    bench: { kind: 'yard', features: { bench: 1 } },
+    jars: { kind: 'yard', features: { jars: 1 } },
+    flowers: { kind: 'yard', features: { flowers: 2 } },
+    persimmon: { kind: 'yard', features: { tree: 1 } },
+    lawn: { kind: 'bigYard', features: { tree: 1, flowers: 1 } },
+    hanok: { kind: 'bigYard', features: { jars: 1, bench: 1, cats: 1 } },
+    farm: { kind: 'bigYard', features: { veg: 2 } },
+    garden: { kind: 'bigYard', features: { tree: 2, flowers: 1, cats: 2 } },
+    villa: { kind: 'villa', features: {} },
+  } as Record<string, HouseDef>,
+  /** 튜토리얼 의뢰의 집 (없으면 빈 마당) */
+  storyHouses: [null, 'persimmon', null, 'jars'] as (string | null)[],
+
+  props: {
+    jars: { w: 26, h: 15 },
+    bench: { w: 34, h: 18 },
+    doghouse: { w: 17, h: 15 },
+    /** 나무 줄기 반지름 (팔 수 없음) */
+    treeTrunk: 6,
+    pole: { w: 3, h: 3, gap: 56 },
+    flowers: { w: 34, h: 13 },
+    veg: { w: 44, h: 22 },
+    /** 꽃밭·텃밭 삽질 비용 */
+    bedDigCost: 2,
+    /** 고양이가 막는 반지름 */
+    catRadius: 5,
+    /** 고양이 하나가 누수 위에 앉아 있을 확률 */
+    catOnLeakChance: 0.5,
+    /** 팔 수 없는 것과 누수·빗물 사이 최소 거리 */
+    sourceGap: 6,
+    /** 물건끼리 최소 간격 */
+    propGap: 4,
+    margin: 6,
+  },
 
   /** [제안] 빌라 현장 규칙 */
   villa: {
@@ -217,3 +297,5 @@ export function missionParams(index: number): MissionParams {
 }
 
 export type VillaParams = typeof GAME.villa;
+
+export type PropParams = typeof GAME.props;

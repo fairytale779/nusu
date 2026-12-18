@@ -4,6 +4,7 @@ import {
   type CosmeticSlot,
 } from '../config/cosmetics';
 import type { EquipmentId, VehicleId } from '../config/game';
+import type { BoardOffer } from './offers';
 
 export interface Stats {
   missions: number;
@@ -32,6 +33,10 @@ export interface SaveData {
   truckCelebrated: boolean;
   /** 방치 수입을 마지막으로 받은 때 (ms). 0이면 아직 시작 안 함 */
   idleSince: number;
+  /** 의뢰 게시판 */
+  board: BoardOffer[];
+  /** 두더지마다 입은 의상. 0번은 대장 (cosmetics.equipped.costume과 같다) */
+  moleCostumes: string[];
 }
 
 export const SAVE_KEY = 'mole-leak-save-v1';
@@ -56,6 +61,8 @@ export function newSave(): SaveData {
     seenRules: false,
     truckCelebrated: false,
     idleSince: 0,
+    board: [],
+    moleCostumes: [],
   };
 }
 

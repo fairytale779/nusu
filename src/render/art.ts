@@ -171,6 +171,60 @@ export function drawThermalIcon(ctx: Ctx, x: number, y: number): void {
   );
 }
 
+/** 탐침봉: 손잡이 달린 긴 쇠막대 */
+export function drawProbeIcon(ctx: Ctx, x: number, y: number): void {
+  drawSprite(
+    ctx,
+    {
+      rows: [
+        'KKKKKKK..',
+        'KYYYYYK..',
+        'KKKSKKK..',
+        '...SK....',
+        '...SK....',
+        '...SK....',
+        '...SK....',
+        '...SK....',
+        '....K....',
+      ],
+      colors: { K, Y: '#E0A92A', S: '#C8D0D8' },
+    },
+    x,
+    y,
+  );
+}
+
+/** 추적 가스 탐지기: 통 + 화살표 */
+export function drawGasIcon(ctx: Ctx, x: number, y: number): void {
+  drawSprite(
+    ctx,
+    {
+      rows: [
+        '.KKK.....',
+        'KGGGK..A.',
+        'KGWGK.AAA',
+        'KGGGK..A.',
+        'KGGGK..A.',
+        'KGGGK..A.',
+        'KGGGKKKA.',
+        'KGGGK....',
+        '.KKK.....',
+      ],
+      colors: { K, G: '#6FBF73', W: '#E8FFE8', A: '#E0483E' },
+    },
+    x,
+    y,
+  );
+}
+
+/** 장비 아이콘 (9×9) */
+export function drawEquipmentIcon(ctx: Ctx, id: string, x = 0, y = 0): void {
+  if (id === 'listener') drawListenerIcon(ctx, x, y);
+  else if (id === 'thermal') drawThermalIcon(ctx, x, y);
+  else if (id === 'probe') drawProbeIcon(ctx, x, y);
+  else drawGasIcon(ctx, x, y);
+}
+
 // ---------- 이동수단 ----------
 
 const DEFAULT_PAINT: Record<VehicleId, [string, string]> = {

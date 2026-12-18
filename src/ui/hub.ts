@@ -9,6 +9,8 @@ import {
   checkEquipment,
   checkVehicle,
   equipCosmetic,
+  moleCostumeOf,
+  setMoleCostume,
   type BuyCheck,
 } from '../core/economy';
 import { checkHire, collectIdle, hireMole, hirePrice, idleFill, idlePending, idleRate, workingMoles } from '../core/idle';
@@ -16,9 +18,8 @@ import { listOffers, type Offer } from '../core/offers';
 import type { SaveData } from '../core/save';
 import {
   drawHappyMole,
-  drawListenerIcon,
+  drawEquipmentIcon,
   drawShovel,
-  drawThermalIcon,
   drawVehicle,
   VEHICLE_SIZE,
 } from '../render/art';
@@ -45,13 +46,23 @@ const TAB_LABELS: Record<Tab, string> = { offers: '메인', shop: '상점', styl
 
 export function offerName(o: Offer): string {
   if (o.kind === 'story') return TEXT.missions[o.storyIndex ?? 0].name;
-  const list = TEXT.offerNames[o.kind];
+  const list = TEXT.houses[o.house ?? 'alley']?.names ?? TEXT.offerNames[o.kind];
   return list[o.nameIndex % list.length];
+}
+
+/** 마당에 뭐가 있는지 한 줄로 */
+export function offerFeatures(o: Offer): string {
+  const f = o.house ? GAME.houses[o.house]?.features : undefined;
+  if (!f) return '';
+  return (Object.entries(f) as [string, number][])
+    .filter(([, n]) => n > 0)
+    .map(([k, n]) => (k === 'cats' && n > 1 ? `${TEXT.features[k]} ${n}` : TEXT.features[k]))
+    .join(' · ');
 }
 
 export function offerIntro(o: Offer): string {
   if (o.kind === 'story') return TEXT.missions[o.storyIndex ?? 0].intro;
-  return TEXT.offerIntro[o.kind];
+  return TEXT.houses[o.house ?? '']?.intro ?? TEXT.offerIntro[o.kind];
 }
 
 const vehicleName = (id: VehicleId) => TEXT.vehicles[id].name;
@@ -62,7 +73,7 @@ function vehicleThumb(id: VehicleId, paint: string, deco: string, scale = 2): HT
 }
 
 function equipmentIcon(id: EquipmentId): HTMLCanvasElement {
-  return pixelCanvas(9, 9, 3, (c) => (id === 'listener' ? drawListenerIcon(c, 0, 0) : drawThermalIcon(c, 0, 0)));
+  return pixelCanvas(9, 9, 3, (c) => drawEquipmentIcon(c, id));
 }
 
 function buyButton(check: BuyCheck, price: number, onBuy: () => void): HTMLElement {
@@ -80,6 +91,8 @@ function buyButton(check: BuyCheck, price: number, onBuy: () => void): HTMLEleme
 export class Hub {
   private tab: Tab = 'offers';
   private styleSlot: CosmeticSlot = 'costume';
+  /** 꾸미기에서 고른 두더지 (0 = 대장) */
+  private styleMole = 0;
   private body = document.getElementById('hub-body') as HTMLElement;
   private coins = document.getElementById('hub-coins') as HTMLElement;
   private company = document.getElementById('hub-company') as HTMLElement;
@@ -87,6 +100,8 @@ export class Hub {
   private homeCanvas = Object.assign(document.createElement('canvas'), { width: HOME_W, height: HOME_H, className: 'home-scene' });
   private homeLoop = 0;
   private idleTick = 0;
+  /** 의뢰 마감 시계들 */
+  private timers: { el: HTMLElement; at: number }[] = [];
   private idleView: { amount: HTMLElement; fill: HTMLElement; btn: HTMLButtonElement } | null = null;
 
   constructor(private api: HubApi) {
@@ -118,6 +133,7 @@ export class Hub {
     // 메인에선 큰 제목이 있으니 위쪽엔 사장님이 정한 회사 이름만
     this.company.textContent = this.tab === 'offers' ? s.companyName : s.companyName || TEXT.defaultCompany;
     const scroll = this.body.scrollTop;
+    this.timers = [];
     const content =
       this.tab === 'offers'
         ? this.renderOffers()
@@ -160,6 +176,7 @@ export class Hub {
             costume: eq.costume,
             shovel: eq.shovel,
             moles: workingMoles(s),
+            costumes: Array.from({ length: workingMoles(s) }, (_, i) => moleCostumeOf(s, i)),
             hasCoins: idlePending(s, Date.now()) > 0,
           },
           (now - t0) / 1000,
@@ -169,8 +186,13 @@ export class Hub {
       this.homeLoop = requestAnimationFrame(frame);
     }
     clearInterval(this.idleTick);
-    if (on) this.idleTick = window.setInterval(() => this.updateIdle(), 1000);
+    if (on)
+      this.idleTick = window.setInterval(() => {
+        this.updateIdle();
+        this.updateTimers();
+      }, 1000);
     this.updateIdle();
+    this.updateTimers();
   }
 
   private updateIdle(): void {
@@ -183,6 +205,20 @@ export class Hub {
     v.fill.style.width = `${Math.round(idleFill(s, now) * 100)}%`;
     v.btn.disabled = got < GAME.idle.minCollect;
     v.btn.classList.toggle('full', idleFill(s, now) >= 1);
+  }
+
+  private updateTimers(): void {
+    const now = Date.now();
+    let expired = false;
+    for (const t of this.timers) {
+      if (!t.el.isConnected) continue;
+      const left = t.at - now;
+      if (left <= 0) expired = true;
+      t.el.textContent = `⏱ ${TEXT.timeLeft(left)}`;
+      t.el.classList.toggle('soon', left < 10 * 60_000);
+    }
+    // 마감된 의뢰가 있으면 목록을 새로 (새 의뢰가 들어온다)
+    if (expired && this.tab === 'offers') this.render();
   }
 
   private renderIdle(): HTMLElement {
@@ -225,7 +261,9 @@ export class Hub {
 
   private renderOffers(): HTMLElement {
     const s = this.api.save;
-    const offers = listOffers(s);
+    const offers = listOffers(s, Date.now());
+    // 게시판이 바뀌었을 수 있으니 저장
+    this.api.persist();
     return h(
       'div',
       {},
@@ -241,6 +279,12 @@ export class Hub {
       ...offers.map((o) => {
         const p = o.params;
         const disabled = o.locked || o.comingSoon;
+        const feats = offerFeatures(o);
+        let timer: HTMLElement | null = null;
+        if (o.expiresAt !== null && !o.locked) {
+          timer = h('span', { class: 'time' }, '');
+          this.timers.push({ el: timer, at: o.expiresAt });
+        }
         return h(
           'button',
           {
@@ -256,12 +300,15 @@ export class Hub {
               { class: 'name' },
               offerName(o),
               o.kind === 'story' && h('span', { class: 'tag' }, TEXT.storyTag),
+              o.urgency && !o.locked && h('span', { class: `due ${o.urgency}` }, TEXT.urgency[o.urgency]),
             ),
             h(
               'div',
               { class: 'desc' },
               o.comingSoon ? TEXT.comingSoon : TEXT.offerMeta(p.leaks, p.rains, p.digs),
+              feats && ` · ${feats}`,
             ),
+            timer,
           ),
           h(
             'div',
@@ -372,13 +419,45 @@ export class Hub {
         deco: eq.deco,
         costume: eq.costume,
         moles: Math.max(1, s.moles),
+        costumes: Array.from({ length: Math.max(1, s.moles) }, (_, i) => moleCostumeOf(s, i)),
       }),
     );
     const items = COSMETICS.filter((c) => c.slot === this.styleSlot);
+    const moleCount = workingMoles(s);
+    if (this.styleMole >= Math.max(1, moleCount)) this.styleMole = 0;
+    const mi = this.styleMole;
+    const isCostume = this.styleSlot === 'costume';
+    const picker =
+      isCostume && moleCount > 1
+        ? h(
+            'div',
+            {},
+            h('div', { class: 'section-title' }, TEXT.style.whichMole),
+            h(
+              'div',
+              { class: 'mole-pick' },
+              ...Array.from({ length: moleCount }, (_, i) =>
+                h(
+                  'button',
+                  {
+                    class: i === mi ? 'active' : '',
+                    onclick: () => {
+                      this.styleMole = i;
+                      this.render();
+                    },
+                  },
+                  pixelCanvas(14, 13, 2, (c) => drawHappyMole(c, 1, 3, moleCostumeOf(s, i))),
+                  TEXT.style.moleName(i),
+                ),
+              ),
+            ),
+          )
+        : '';
     return h(
       'div',
       {},
       h('div', { class: 'preview-box' }, preview),
+      picker,
       h(
         'div',
         { class: 'chips' },
@@ -401,7 +480,7 @@ export class Hub {
         { class: 'grid' },
         ...items.map((item) => {
           const owned = s.cosmetics.owned.includes(item.id);
-          const on = eq[item.slot] === item.id;
+          const on = isCostume ? moleCostumeOf(s, mi) === item.id : eq[item.slot] === item.id;
           const check = checkCosmetic(s, item.id);
           const action = on
             ? h('button', { class: 'mini-btn ghost', disabled: true }, TEXT.buttons.equipped)
@@ -411,7 +490,8 @@ export class Hub {
                   {
                     class: 'mini-btn ghost',
                     onclick: () => {
-                      equipCosmetic(s, item.id);
+                      if (isCostume) setMoleCostume(s, mi, item.id);
+                      else equipCosmetic(s, item.id);
                       this.changed();
                     },
                   },
@@ -423,7 +503,15 @@ export class Hub {
                     class: 'mini-btn',
                     disabled: !check.ok,
                     onclick: () => {
-                      if (buyCosmetic(s, item.id)) this.changed();
+                      const boss = eq.costume;
+                      if (buyCosmetic(s, item.id)) {
+                        // 고른 두더지가 입는다 (대장 의상은 그대로)
+                        if (isCostume && mi > 0) {
+                          eq.costume = boss;
+                          setMoleCostume(s, mi, item.id);
+                        }
+                        this.changed();
+                      }
                     },
                   },
                   coinPrice(item.price),
@@ -470,6 +558,7 @@ export class Hub {
         deco: eq.deco,
         costume: s.moleJoined ? eq.costume : 'costume.none',
         moles: s.moleJoined ? Math.max(1, s.moles) : 0,
+        costumes: Array.from({ length: workingMoles(s) }, (_, i) => moleCostumeOf(s, i)),
       }),
     );
     const input = h('input', {

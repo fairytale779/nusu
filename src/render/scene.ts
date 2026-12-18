@@ -9,8 +9,10 @@ import {
   SOIL_COLORS,
   THERMAL_COLORS,
 } from '../config/palette';
+import type { CrewMole } from '../core/crew';
 import type { Session } from '../core/session';
 import { drawMole, drawShovel } from './art';
+import { drawCat, drawLaundry, drawProp } from './props';
 import { box, dottedRing, px, rect } from './pixel';
 import { coverTone, soilTone } from './soil';
 import { drawSprite, FOUNTAIN, MISSED, MOLE, RAIN, spriteSize } from './sprites';
@@ -43,6 +45,8 @@ export interface MoleShow {
   y: number;
   start: number;
   duration: number;
+  /** 이 두더지의 의상 (없으면 대장 의상) */
+  costume?: string;
 }
 
 export interface Look {
@@ -59,10 +63,21 @@ export interface SceneState {
   endAt: number | null;
   revealSpeed: number;
   mole: MoleShow | null;
+  /** 돌아다니는 두더지들 */
+  crew?: CrewMole[];
   look: Look;
 }
 
 const BAYER = [0, 0.5, 0.75, 0.25];
+
+/** 작은 두더지 머리 위에 보이는 의상 색 */
+const HAT_COLORS: Record<string, string> = {
+  'costume.helmet': '#FFD23F',
+  'costume.straw': '#E8C66A',
+  'costume.ribbon': '#FF7FB0',
+  'costume.sunglasses': '#111111',
+  'costume.scarf': '#E0483E',
+};
 
 export class FieldRenderer {
   private ctx: CanvasRenderingContext2D;
@@ -72,6 +87,7 @@ export class FieldRenderer {
   private cover = COVER_COLORS.map(pack);
   private thermal = THERMAL_COLORS.map(pack);
   private wall = WALL_COLORS.map(pack);
+  private bed = ['#5A3A22', '#4F8A3A', '#3E7030', '#FF7FB0', '#FFE08A'].map(pack);
   private pavedC = PAVED_COLORS.map(pack);
   private rim = pack(RIM_COLOR);
   private rimReveal = pack(RIM_REVEAL_COLOR);
@@ -170,6 +186,7 @@ export class FieldRenderer {
     const revealR2 = revealR * revealR;
     const tn = this.thermal.length - 1;
     const site = s.field.site;
+    const yard = s.field.yard;
 
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
@@ -199,6 +216,8 @@ export class FieldRenderer {
           buf[i] = this.thermal[Math.min(tn, lo + step)];
         } else if (site?.paved[i]) {
           buf[i] = this.pavedPixel(x, y);
+        } else if (yard?.costly[i]) {
+          buf[i] = this.bedPixel(x, y);
         } else {
           buf[i] = this.cover[this.coverCache[i]];
         }
@@ -207,6 +226,14 @@ export class FieldRenderer {
     this.ctx.putImageData(this.img, 0, 0);
 
     if (site) this.drawVillaProps(site, ended || st.xray);
+    if (yard) {
+      for (const pr of yard.props) drawProp(this.ctx, pr, revealed, W);
+      drawLaundry(this.ctx, yard.props, t);
+    }
+    // 탐침봉 자국
+    for (const pr of s.probes) this.drawProbeMark(pr.x, pr.y);
+    // 가스 화살표
+    for (const g of s.gases) this.drawGasArrow(g.x, g.y, g.dir, s.cfg.gasArrow, t);
 
     // 청음기 자국
     for (const l of s.listens) this.drawListenMark(l.x, l.y, l.level, s.cfg.listenerRadius);
@@ -228,9 +255,92 @@ export class FieldRenderer {
       });
     }
 
+    // 고양이는 맨 위 (판 자리에도 앉는다)
+    if (st.crew) for (const m of st.crew) this.drawCrewMole(m, t);
+    s.cats.forEach((c, i) => drawCat(this.ctx, c.x, c.y, t, i));
     this.drawSwings(t, st.look.shovel);
-    if (st.mole) this.drawMoleShow(st.mole, t, st.look.costume);
+    if (st.mole) this.drawMoleShow(st.mole, t, st.mole.costume ?? st.look.costume);
     this.drawParticles(dt);
+  }
+
+  /** 작은 두더지 (7×6). 걸을 땐 통통, 팔 땐 흙을 튀기며 들썩인다 */
+  private drawCrewMole(m: CrewMole, t: number): void {
+    const ctx = this.ctx;
+    const x = Math.round(m.x);
+    const y = Math.round(m.y);
+    const walking = m.state === 'walk';
+    const digging = m.state === 'dig';
+    const bob = walking ? Math.floor(t * 8) % 2 : digging ? Math.floor(t * 12) % 2 : 0;
+    const hat = HAT_COLORS[m.costume];
+    const rows = [
+      '..KKK..',
+      '.KBBBK.',
+      'KBEBEBK',
+      'KBBPBBK',
+      '.KBBBK.',
+      walking && Math.floor(t * 8) % 2 ? 'K.....K' : '.K...K.',
+    ];
+    const ox = x - 3;
+    const oy = y - 6 - bob;
+    // 그림자
+    rect(ctx, x - 3, y, 7, 1, 'rgba(0,0,0,0.25)');
+    for (let r = 0; r < rows.length; r++) {
+      for (let c = 0; c < 7; c++) {
+        const ch = rows[r][m.face === 1 ? c : 6 - c];
+        if (ch === '.') continue;
+        ctx.fillStyle = ch === 'K' ? '#1A110B' : ch === 'B' ? '#7A5A48' : ch === 'P' ? '#F2A0A8' : '#FFFFFF';
+        ctx.fillRect(ox + c, oy + r, 1, 1);
+      }
+    }
+    if (hat) rect(ctx, ox + 2, oy - 1, 3, 1, hat);
+    if (digging) {
+      // 튀는 흙
+      const k = Math.floor(t * 10) % 3;
+      px(ctx, x - 4 + k, y - 2 - k, '#7A5230');
+      px(ctx, x + 4 - k, y - 1 - k, '#7A5230');
+    }
+  }
+
+  private bedPixel(x: number, y: number): number {
+    // 꽃밭·텃밭: 진한 흙 위에 줄지어 난 잎과 꽃
+    const row = y % 5;
+    if (row === 0) return this.bed[0];
+    const v = (x * 13 + y * 7) % 11;
+    if (row === 2 && v < 2) return this.bed[3];
+    if (row === 2 && v < 4) return this.bed[4];
+    return v < 6 ? this.bed[1] : this.bed[2];
+  }
+
+  private drawProbeMark(x: number, y: number): void {
+    const ctx = this.ctx;
+    rect(ctx, x, y - 7, 1, 6, '#C8D0D8');
+    rect(ctx, x - 2, y - 8, 5, 2, '#E0A92A');
+    rect(ctx, x - 2, y - 9, 5, 1, '#1A110B');
+  }
+
+  private drawGasArrow(x: number, y: number, dir: number, len: number, t: number): void {
+    const ctx = this.ctx;
+    const a = (dir * Math.PI) / 4;
+    const dx = Math.cos(a);
+    const dy = Math.sin(a);
+    const pulse = Math.floor(t * 4) % 2;
+    // 통
+    box(ctx, x - 2, y - 2, 5, 5, '#6FBF73', '#1A110B');
+    for (let k = 4; k <= len + pulse; k++) {
+      const px0 = Math.round(x + dx * k);
+      const py0 = Math.round(y + dy * k);
+      rect(ctx, px0, py0, 1, 1, '#1A110B');
+      rect(ctx, px0 + 1, py0, 1, 1, '#E0483E');
+    }
+    // 화살촉
+    const tx = x + dx * (len + pulse + 1);
+    const ty = y + dy * (len + pulse + 1);
+    for (const side of [-1, 1]) {
+      const b = a + Math.PI + side * 0.6;
+      for (let k = 0; k <= 3; k++) {
+        px(ctx, Math.round(tx + Math.cos(b) * k), Math.round(ty + Math.sin(b) * k), '#E0483E');
+      }
+    }
   }
 
   private wallPixel(x: number, y: number): number {
