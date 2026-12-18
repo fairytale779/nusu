@@ -1,4 +1,4 @@
-import type { PlacementParams, SoilParams } from '../config/game';
+import type { PlacementParams, SoilParams, VillaParams } from '../config/game';
 import { circleStats, forEachInCircle, leaksInRange, revealCircle } from './dig';
 import { generateField, type Field } from './field';
 import { listenerLevel, nearestLeakDist, thermalValue } from './tools';
@@ -28,6 +28,8 @@ export interface RunConfig {
   thermalUses: number;
   thermalRadius: number;
   thermalRange: number;
+  /** 있으면 빌라 현장 */
+  villa?: VillaParams;
 }
 
 export type Status = 'playing' | 'won' | 'lost';
@@ -67,6 +69,8 @@ export interface Session {
 export type DigOutcome =
   | { kind: 'ignored' }
   | { kind: 'already' }
+  /** 건물 벽이라 팔 수 없음 */
+  | { kind: 'blocked' }
   | {
       kind: 'dug';
       x: number;
@@ -81,6 +85,8 @@ export type DigOutcome =
       /** 따라온 두더지가 코를 킁킁거림 (못 찾은 누수가 가까움) */
       sniff: boolean;
       consumed: boolean;
+      /** 이번 삽질에 쓴 횟수 (보도블록은 2) */
+      cost: number;
       /** 두더지가 대신 판 자리 */
       byMole: boolean;
       status: Status;
@@ -135,6 +141,10 @@ export function dig(s: Session, rawX: number, rawY: number, byMole = false): Dig
   const { width, height } = s.field;
   const { x, y } = clampPoint(s, rawX, rawY);
   const r = s.cfg.shovelRadius;
+  const site = s.field.site;
+  const ci = y * width + x;
+  if (site?.blocked[ci]) return { kind: 'blocked' };
+  const baseCost = site?.paved[ci] ? site.pavedDigCost : 1;
 
   const hits = leaksInRange(s.field.leaks, s.found, x, y, r);
   const stats = circleStats(s.revealed, s.field.stages, x, y, r, width, height);
@@ -175,7 +185,8 @@ export function dig(s: Session, rawX: number, rawY: number, byMole = false): Dig
       extraMole = true;
     }
   }
-  if (consumed) s.digsLeft--;
+  const cost = consumed ? Math.min(baseCost, s.digsLeft) : 0;
+  s.digsLeft -= cost;
 
   const sniff =
     (s.cfg.moleWithYou || s.mole.appeared) &&
@@ -202,6 +213,7 @@ export function dig(s: Session, rawX: number, rawY: number, byMole = false): Dig
     extraMole,
     sniff,
     consumed,
+    cost,
     byMole,
     status: s.status,
   };

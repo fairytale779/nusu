@@ -24,7 +24,7 @@ function soilSwatch(stage: number): HTMLCanvasElement {
 function crop(field: Field, center: Point, w: number, hh: number, dy: number, mark: 'leak' | 'rain') {
   const x0 = Math.max(0, Math.min(field.width - w, center.x - Math.floor(w / 2)));
   const y0 = Math.max(0, Math.min(field.height - hh, center.y - dy));
-  return pixelCanvas(w, hh, 2, (ctx) => {
+  return pixelCanvas(w, hh, 3, (ctx) => {
     for (let y = 0; y < hh; y++)
       for (let x = 0; x < w; x++) {
         const st = field.stages[(y0 + y) * field.width + (x0 + x)];
@@ -55,7 +55,7 @@ function sampleField(): Field {
   return sample;
 }
 
-export function buildRules(opts: { tools: boolean }): HTMLElement {
+export function buildRules(opts: { tools: boolean; villa?: boolean }): HTMLElement {
   const R = TEXT.rules;
   const f = sampleField();
   return h(
@@ -76,10 +76,12 @@ export function buildRules(opts: { tools: boolean }): HTMLElement {
     h(
       'div',
       { class: 'samples' },
-      h('div', { class: 'sample' }, crop(f, f.leaks[0], 64, 84, 20, 'leak'), R.leakCap),
-      h('div', { class: 'sample' }, crop(f, f.rains[0], 64, 84, 42, 'rain'), R.rainCap),
+      h('div', { class: 'sample' }, crop(f, f.leaks[0], 40, 52, 12, 'leak'), R.leakCap),
+      h('div', { class: 'sample' }, crop(f, f.rains[0], 40, 52, 26, 'rain'), R.rainCap),
     ),
     opts.tools && h('h3', {}, R.toolsTitle),
     ...(opts.tools ? R.tools.map(([n, d]) => h('div', { class: 'tool-row' }, h('b', {}, n), d)) : []),
+    opts.villa && h('h3', {}, R.villaTitle),
+    opts.villa && h('p', {}, R.villa),
   );
 }

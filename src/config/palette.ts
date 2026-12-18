@@ -21,3 +21,10 @@ export const THERMAL_COLORS = ['#C8402E', '#E8802E', '#E8C547', '#5FB0D8', '#2C5
 
 /** 청음기 소리 세기 0(조용) ~ 3(큼) 표시 색 */
 export const LISTENER_COLORS = ['#D9E2E8', '#FFE08A', '#FFA347', '#FF5A4A'];
+
+/** 빌라 벽 [벽돌, 줄눈, 지붕] */
+export const WALL_COLORS = ['#C9B8A6', '#9C8A78', '#8A4B3A'];
+/** 보도블록 [기본, 줄눈, 밝음] */
+export const PAVED_COLORS = ['#B8B0A4', '#8E867A', '#CCC4B8'];
+/** 결과 화면에서 보여 주는 수도관 */
+export const PIPE_COLOR = '#DDF2FF';

@@ -15,7 +15,8 @@ function dryPoint(s: ReturnType<typeof createSession>) {
 
 describe('삽질 판정', () => {
   it('누수 자리를 파면 발견, 다 찾으면 성공', () => {
-    const s = createSession(1, 42, buildRunConfig(1));
+    // 개발용으로 누수를 2곳 둔 현장
+    const s = createSession(1, 42, buildRunConfig(1, { leaks: 2 }));
     const [a, b] = s.field.leaks;
     const r1 = dig(s, a.x, a.y);
     expect(r1.kind === 'dug' && r1.newlyFound).toEqual([0]);
@@ -24,6 +25,10 @@ describe('삽질 판정', () => {
     expect(foundCount(s)).toBe(2);
     expect(s.status).toBe('won');
     expect(s.digsLeft).toBe(s.cfg.digs - 2);
+  });
+
+  it('의뢰마다 누수는 한 곳', () => {
+    for (let m = 0; m < 6; m++) expect(createSession(m, m + 1, buildRunConfig(m)).field.leaks).toHaveLength(1);
   });
 
   it('삽 범위 밖이면 못 찾는다', () => {
@@ -81,8 +86,12 @@ describe('첫 두더지', () => {
     for (let seed = 1; seed <= 200; seed++) {
       const s = createSession(0, seed, buildRunConfig(0));
       const l = s.field.leaks[0];
-      // 누수 바로 아래 젖은 자리들(범위 밖)을 판다
-      const spots = [20, 32, 44].map((d) => ({ x: l.x, y: Math.min(s.field.height - 1, l.y + d) }));
+      // 누수 둘레의 젖은 자리들 (삽 범위 밖)
+      const spots = [
+        { x: l.x - 10, y: l.y + 4 },
+        { x: l.x + 10, y: l.y + 4 },
+        { x: l.x, y: l.y + 14 },
+      ];
       let appearedAt = -1;
       spots.forEach((p, i) => {
         const r = dig(s, p.x, p.y);

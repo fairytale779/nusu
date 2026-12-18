@@ -62,15 +62,15 @@ export const GAME = {
   field: { width: 160, height: 180 },
 
   soil: {
-    wiggleAmp: 3,
+    wiggleAmp: 1.5,
     wiggleFreqX: 0.17,
     wiggleFreqY: 0.13,
     leakUpScaleY: 1.6,
     leakDownScaleX: 1.25,
     leakDownScaleY: 0.5,
-    leakWiggleMinDist: 10,
-    leakReach: 36,
-    rainReach: 27,
+    leakWiggleMinDist: 5,
+    leakReach: 14,
+    rainReach: 11,
     rainCap: 0.75,
     maxStage: 5,
   } satisfies SoilParams,
@@ -80,7 +80,7 @@ export const GAME = {
     rainMinDist: 36,
     leakMarginX: 14,
     leakMarginTop: 14,
-    leakMarginBottom: 40,
+    leakMarginBottom: 22,
     rainMargin: 12,
     maxTries: 2000,
   } satisfies PlacementParams,
@@ -94,9 +94,9 @@ export const GAME = {
   /** 1번째 ~ 4번째 의뢰. 5번째부터는 마지막 값을 반복 */
   missions: [
     { leaks: 1, rains: 0, digs: 12 },
-    { leaks: 2, rains: 0, digs: 14 },
-    { leaks: 2, rains: 1, digs: 15 },
-    { leaks: 3, rains: 2, digs: 16 },
+    { leaks: 1, rains: 0, digs: 10 },
+    { leaks: 1, rains: 1, digs: 12 },
+    { leaks: 1, rains: 2, digs: 12 },
   ] satisfies MissionParams[],
 
   mole: {
@@ -109,7 +109,7 @@ export const GAME = {
     /** 능력: 현장당 몇 번 대신 파 주는지 (삽질 소모 없음) */
     digsPerSite: 1,
     /** 못 찾은 누수가 이 거리 안이면 코를 킁킁거린다 */
-    sniffRadius: 22,
+    sniffRadius: 12,
     /** 첫 두더지 이후, 마른 흙만 나온 삽질에서 새 두더지가 나올 확률 */
     extraChance: 0.04,
   },
@@ -151,14 +151,40 @@ export const GAME = {
 
   /** 튜토리얼 4건이 끝난 뒤 의뢰 목록에 뜨는 의뢰 종류 */
   offers: {
-    yard: { leaks: 3, rains: 2, digs: 16, base: 100, needs: 'cart' },
-    bigYard: { leaks: 4, rains: 2, digs: 20, base: 160, needs: 'bike' },
-    /** 빌라는 고유 규칙이 아직 정해지지 않아 잠김으로만 보여 준다 */
-    villa: { leaks: 0, rains: 0, digs: 0, base: 0, needs: 'truck' },
+    yard: { leaks: 1, rains: 2, digs: 12, base: 100, needs: 'cart' },
+    bigYard: { leaks: 1, rains: 3, digs: 12, base: 160, needs: 'bike' },
+    /** [제안] 빌라: 벽, 계량기→입구 수도관, 보도블록 */
+    villa: { leaks: 1, rains: 1, digs: 12, base: 220, needs: 'truck' },
   } as Record<OfferKind, OfferDef>,
   /** 목록에 동시에 뜨는 마당 의뢰 수 */
   yardOffers: 2,
   bigYardOffers: 1,
+  villaOffers: 1,
+
+  /** [제안] 빌라 현장 규칙 */
+  villa: {
+    /** 위쪽 건물 벽 높이. 팔 수 없다 */
+    buildingHeight: 30,
+    /** 입구와 계량기는 좌우 가장자리에서 이만큼 떨어진다 */
+    entranceMarginX: 28,
+    meterMarginX: 16,
+    /** 계량기는 바닥에서 이만큼 위 */
+    meterFromBottom: 14,
+    /** 입구와 계량기의 최소 가로 거리 */
+    meterEntranceMinDx: 50,
+    /** 수도관이 가로로 꺾이는 높이 범위 */
+    bendMinY: 62,
+    bendMaxY: 135,
+    /** 입구 앞 보도블록 폭 */
+    walkwayWidth: 22,
+    /** 보도블록 깨기 삽질 비용 */
+    pavedDigCost: 2,
+    /** 수도관 위 누수끼리 최소 거리 */
+    leakMinDist: 40,
+    /** 누수는 벽과 바닥에서 이만큼 떨어진다 */
+    leakMarginTop: 8,
+    leakMarginBottom: 20,
+  },
 
   /** 끝났을 때 땅속이 열리는 속도 (픽셀/초) */
   revealSpeed: 260,
@@ -170,3 +196,5 @@ export function missionParams(index: number): MissionParams {
   const list = GAME.missions;
   return list[Math.min(index, list.length - 1)];
 }
+
+export type VillaParams = typeof GAME.villa;

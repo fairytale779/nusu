@@ -17,6 +17,8 @@ export interface RunContext {
   loadout?: EquipmentId[];
   /** 의뢰 목록에서 고른 의뢰의 난이도. 없으면 튜토리얼 표를 쓴다 */
   params?: MissionParams;
+  /** 빌라 현장이면 'villa' */
+  site?: 'villa' | null;
 }
 
 export function buildRunConfig(
@@ -50,5 +52,6 @@ export function buildRunConfig(
     thermalUses: loadout.includes('thermal') ? t.thermal.usesPerSite : 0,
     thermalRadius: t.thermal.radius,
     thermalRange: t.thermal.range,
+    villa: ctx.site === 'villa' ? { ...GAME.villa } : undefined,
   };
 }

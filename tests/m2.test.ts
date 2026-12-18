@@ -113,7 +113,9 @@ describe('의뢰 목록', () => {
     const list = listOffers(s);
     expect(list.map((o) => o.kind)).toEqual(['yard', 'yard', 'bigYard', 'villa']);
     expect(list.find((o) => o.kind === 'bigYard')?.locked).toBe(true);
-    expect(list.find((o) => o.kind === 'villa')?.comingSoon).toBe(true);
+    const villa = list.find((o) => o.kind === 'villa');
+    expect(villa?.locked).toBe(true);
+    expect(villa?.site).toBe('villa');
   });
 });
 
@@ -208,7 +210,7 @@ describe('장비와 두더지 능력', () => {
   it('킁킁: 못 찾은 누수 근처에서만', () => {
     const s = createSession(3, 21, cfg());
     const l = s.field.leaks[0];
-    const near = dig(s, l.x + 12, l.y + 12);
+    const near = dig(s, l.x + 8, l.y + 8);
     expect(near.kind === 'dug' && near.sniff).toBe(true);
   });
 

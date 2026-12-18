@@ -62,7 +62,7 @@ const lookFull = (): LookFull => ({
 // ---------- 규칙 ----------
 
 function showRules(onClose?: () => void): void {
-  const body = buildRules({ tools: save.equipment.length > 0 || save.moleJoined });
+  const body = buildRules({ tools: save.equipment.length > 0 || save.moleJoined, villa: save.vehicle === 'truck' });
   body.append(
     h(
       'div',
@@ -162,6 +162,7 @@ function startGame(o: Offer): void {
     moleJoined: save.moleJoined,
     loadout: save.loadout,
     params: o.params,
+    site: o.site,
   });
   session = createSession(missionIndex, seed, cfg);
   tool = 'shovel';
@@ -227,6 +228,10 @@ function onTap(clientX: number, clientY: number): void {
   const byMole = tool === 'mole';
   const out = dig(s, p.x, p.y, byMole);
   if (out.kind === 'ignored') return;
+  if (out.kind === 'blocked') {
+    hud.setMessage(TEXT.villa.blocked, 'warn');
+    return;
+  }
   if (out.kind === 'already') {
     hud.setMessage(TEXT.already, 'warn');
     return;
@@ -257,6 +262,7 @@ function afterDig(out: Extract<DigOutcome, { kind: 'dug' }>): void {
   let msg =
     out.newlyFound.length > 0 ? TEXT.found(foundCount(s), total) : stageMessage(out.stage, out.trend);
   if (out.byMole && out.newlyFound.length === 0) msg = `${TEXT.mole.dug} ${TEXT.stage[out.stage]}`;
+  if (out.cost > 1) msg = `${TEXT.villa.paved} ${msg}`;
   if (out.sniff) {
     msg += ` ${TEXT.mole.sniff}`;
     hud.sniff();

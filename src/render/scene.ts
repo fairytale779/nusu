@@ -1,6 +1,9 @@
 import {
   COVER_COLORS,
   LISTENER_COLORS,
+  PAVED_COLORS,
+  PIPE_COLOR,
+  WALL_COLORS,
   RIM_COLOR,
   RIM_REVEAL_COLOR,
   SOIL_COLORS,
@@ -8,7 +11,7 @@ import {
 } from '../config/palette';
 import type { Session } from '../core/session';
 import { drawMole, drawShovel } from './art';
-import { dottedRing, px } from './pixel';
+import { box, dottedRing, px, rect } from './pixel';
 import { coverTone, soilTone } from './soil';
 import { drawSprite, FOUNTAIN, MISSED, MOLE, RAIN, spriteSize } from './sprites';
 
@@ -68,6 +71,8 @@ export class FieldRenderer {
   private soil = SOIL_COLORS.map((c) => c.map(pack));
   private cover = COVER_COLORS.map(pack);
   private thermal = THERMAL_COLORS.map(pack);
+  private wall = WALL_COLORS.map(pack);
+  private pavedC = PAVED_COLORS.map(pack);
   private rim = pack(RIM_COLOR);
   private rimReveal = pack(RIM_REVEAL_COLOR);
   private coverCache: Uint8Array;
@@ -164,10 +169,15 @@ export class FieldRenderer {
     const revealR = ended ? (t - (st.endAt as number)) * st.revealSpeed : -1;
     const revealR2 = revealR * revealR;
     const tn = this.thermal.length - 1;
+    const site = s.field.site;
 
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         const i = y * W + x;
+        if (site?.blocked[i]) {
+          buf[i] = this.wallPixel(x, y);
+          continue;
+        }
         const dug = revealed[i] === 1;
         let show = dug || st.xray;
         if (!show && ended) {
@@ -187,12 +197,16 @@ export class FieldRenderer {
           const lo = Math.floor(v);
           const step = v - lo > BAYER[(x & 1) + ((y & 1) << 1)] ? 1 : 0;
           buf[i] = this.thermal[Math.min(tn, lo + step)];
+        } else if (site?.paved[i]) {
+          buf[i] = this.pavedPixel(x, y);
         } else {
           buf[i] = this.cover[this.coverCache[i]];
         }
       }
     }
     this.ctx.putImageData(this.img, 0, 0);
+
+    if (site) this.drawVillaProps(site, ended || st.xray);
 
     // 청음기 자국
     for (const l of s.listens) this.drawListenMark(l.x, l.y, l.level, s.cfg.listenerRadius);
@@ -217,6 +231,52 @@ export class FieldRenderer {
     this.drawSwings(t, st.look.shovel);
     if (st.mole) this.drawMoleShow(st.mole, t, st.look.costume);
     this.drawParticles(dt);
+  }
+
+  private wallPixel(x: number, y: number): number {
+    if (y < 4) return this.wall[2];
+    const row = Math.floor((y - 4) / 5);
+    if ((y - 4) % 5 === 4) return this.wall[1];
+    if ((x + (row % 2) * 5) % 10 === 0) return this.wall[1];
+    return this.wall[0];
+  }
+
+  private pavedPixel(x: number, y: number): number {
+    if (x % 6 === 0 || y % 6 === 0) return this.pavedC[1];
+    return ((x * 7 + y * 13) % 17) === 0 ? this.pavedC[2] : this.pavedC[0];
+  }
+
+  /** 빌라: 창문, 입구, 계량기. 끝나면 수도관도 보여 준다 */
+  private drawVillaProps(site: NonNullable<Session['field']['site']>, showPipe: boolean): void {
+    const ctx = this.ctx;
+    const H = site.buildingHeight;
+    for (let x = 8; x < this.width - 8; x += 26) {
+      if (Math.abs(x + 5 - site.entrance.x) < 16) continue;
+      box(ctx, x, 8, 11, 10, '#BFE6FF', '#5A4636');
+      rect(ctx, x + 5, 9, 1, 8, '#5A4636');
+      px(ctx, x + 2, 10, '#FFFFFF');
+    }
+    const ex = site.entrance.x;
+    box(ctx, ex - 6, H - 15, 13, 15, '#8A5A3A', '#3B2A1C');
+    rect(ctx, ex, H - 14, 1, 14, '#3B2A1C');
+    px(ctx, ex - 2, H - 8, '#FFE08A');
+    px(ctx, ex + 2, H - 8, '#FFE08A');
+    rect(ctx, 0, H - 1, this.width, 1, '#5A4636');
+    if (showPipe) {
+      for (let i = 0; i < site.pipe.length - 1; i++) {
+        const a = site.pipe[i];
+        const b = site.pipe[i + 1];
+        const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+        for (let k = 0; k <= n; k += 2) {
+          px(ctx, Math.round(a.x + ((b.x - a.x) * k) / n), Math.round(a.y + ((b.y - a.y) * k) / n), PIPE_COLOR);
+        }
+      }
+    }
+    // 계량기
+    const m = site.meter;
+    box(ctx, m.x - 4, m.y - 3, 9, 7, '#5C7EA0', '#1A2430');
+    box(ctx, m.x - 2, m.y - 2, 5, 4, '#FFFFFF', '#1A2430');
+    px(ctx, m.x, m.y - 1, '#D8423A');
   }
 
   private isRim(revealed: Uint8Array, x: number, y: number): boolean {

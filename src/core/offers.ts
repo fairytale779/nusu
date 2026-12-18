@@ -14,8 +14,10 @@ export interface Offer {
   base: number;
   needs: VehicleId;
   locked: boolean;
-  /** 고유 규칙이 아직 없는 현장 (빌라) */
+  /** 고유 규칙이 아직 없는 현장 */
   comingSoon: boolean;
+  /** 특별한 현장 */
+  site: 'villa' | null;
 }
 
 export const STORY_COUNT = GAME.missions.length;
@@ -34,6 +36,7 @@ export function listOffers(save: SaveData): Offer[] {
         needs: 'cart',
         locked: false,
         comingSoon: false,
+        site: null,
       },
     ];
   }
@@ -52,12 +55,13 @@ export function listOffers(save: SaveData): Offer[] {
         base: def.base,
         needs: def.needs,
         locked: !hasVehicle(save, def.needs),
-        comingSoon: kind === 'villa',
+        comingSoon: false,
+        site: kind === 'villa' ? 'villa' : null,
       });
     }
   };
   add('yard', GAME.yardOffers);
   add('bigYard', GAME.bigYardOffers);
-  add('villa', 1);
+  add('villa', GAME.villaOffers);
   return offers;
 }
